@@ -9,6 +9,8 @@ Picture:  press the picture button (or F7), then drag a box around text in an
 Speed:    drag the blue knob, or scroll the mouse wheel. 80-1000 words per minute.
 Language: EN, DA, or AUTO (finds Danish and English words by itself and
           reads each in the right voice).
+Voices:   gear button > Voices and sound... : pick a woman or a man, and change
+          pitch, expression, treble, pauses and volume.
 Keys:     gear button > Keyboard shortcuts... to change any shortcut.
 Move:     drag the dotted handle to another screen edge.
 

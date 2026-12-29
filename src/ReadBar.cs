@@ -146,6 +146,15 @@ namespace ReadBar
         public string Monitor = "";
         public int Hotkey = 0;
         public int Volume = 100;
+        public int PauseMs = 220;                                                  // pause after each sentence
+        public Dictionary<string, float[]> Tune = new Dictionary<string, float[]>(); // voice id -> {pitch semitones, expressiveness 0-100, treble dB}
+
+        public float[] TuneFor(string voiceId)
+        {
+            float[] t;
+            if (voiceId != null && Tune.TryGetValue(voiceId, out t)) return t;
+            return new float[] { 0, 58, 0 };
+        }
         public bool CdordKeys = true;
         public Dictionary<string, int[]> Keys = new Dictionary<string, int[]>();   // action id -> {mods, vk}
         public int Layout = 0;
@@ -176,10 +185,21 @@ namespace ReadBar
                         case "monitor": s.Monitor = v; break;
                         case "hotkey": if (int.TryParse(v, out n)) s.Hotkey = n; break;
                         case "volume": if (int.TryParse(v, out n)) s.Volume = n; break;
+                        case "pauseMs": if (int.TryParse(v, out n)) s.PauseMs = Math.Max(0, Math.Min(1000, n)); break;
                         case "cdordKeys": s.CdordKeys = v != "0"; break;
                         case "layout": if (int.TryParse(v, out n)) s.Layout = n; break;
                         default:
-                            if (k.StartsWith("key."))
+                            if (k.StartsWith("tune."))
+                            {
+                                string[] parts = v.Split(':');
+                                float a, b2, c;
+                                System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+                                if (parts.Length == 3 && float.TryParse(parts[0], System.Globalization.NumberStyles.Float, inv, out a) &&
+                                    float.TryParse(parts[1], System.Globalization.NumberStyles.Float, inv, out b2) &&
+                                    float.TryParse(parts[2], System.Globalization.NumberStyles.Float, inv, out c))
+                                    s.Tune[k.Substring(5)] = new float[] { a, b2, c };
+                            }
+                            else if (k.StartsWith("key."))
                             {
                                 string[] parts = v.Split(':');
                                 int m2, vk2;
@@ -208,6 +228,11 @@ namespace ReadBar
                     "wpm=" + Wpm, "lang=" + Lang, "voiceEn=" + VoiceEn, "voiceDa=" + VoiceDa,
                     "edge=" + Edge, "floatX=" + FloatX, "floatY=" + FloatY, "monitor=" + Monitor,
                     "hotkey=" + Hotkey, "volume=" + Volume, "cdordKeys=" + (CdordKeys ? 1 : 0), "layout=" + Layout });
+                lines.Add("pauseMs=" + PauseMs);
+                List<KeyValuePair<string, float[]>> tunes;
+                lock (this) tunes = new List<KeyValuePair<string, float[]>>(Tune);
+                foreach (KeyValuePair<string, float[]> kv in tunes)
+                    lines.Add("tune." + kv.Key + "=" + string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}:{1}:{2}", kv.Value[0], kv.Value[1], kv.Value[2]));
                 foreach (KeyValuePair<string, int[]> kv in Keys) lines.Add("key." + kv.Key + "=" + kv.Value[0] + ":" + kv.Value[1]);
                 File.WriteAllLines(FilePath, lines.ToArray(), Encoding.UTF8);
             }
@@ -330,6 +355,7 @@ namespace ReadBar
         public string Id, Name;
         public int Lcid;
         public bool OneCore;
+        public bool Preferred;          // voice.ini "default=1": chosen first for its language
         public bool Bundled;            // voice shipped in the ReadBar\voices folder
         public string Dir, Model, Tokens, Espeak;
         public bool IsDanish { get { return (Lcid & 0x3FF) == 0x06; } }
@@ -380,7 +406,9 @@ namespace ReadBar
             return path;
         }
 
-        public static IntPtr Create(VoiceInfo v)
+        public static IntPtr Create(VoiceInfo v) { return Create(v, 0.667f); }
+
+        public static IntPtr Create(VoiceInfo v, float noiseScale)
         {
             // SherpaOnnxOfflineTtsConfig (64-bit layout). Unused fields stay zero.
             IntPtr cfg = Marshal.AllocHGlobal(2048);
@@ -389,7 +417,7 @@ namespace ReadBar
             if (P != 8) throw new Exception("ReadBar's built-in voices need 64-bit Windows.");
             IntPtr model = Utf8(SafePath(Path.Combine(v.Dir, v.Model)));
             IntPtr tokens = Utf8(SafePath(Path.Combine(v.Dir, v.Tokens)));
-            IntPtr espeak = Utf8(string.IsNullOrEmpty(v.Espeak) ? "" : SafePath(Path.Combine(v.Dir, v.Espeak)));
+            IntPtr espeak = Utf8(string.IsNullOrEmpty(v.Espeak) ? "" : SafePath(Path.GetFullPath(Path.Combine(v.Dir, v.Espeak.Replace('\\', Path.DirectorySeparatorChar)))));
             IntPtr empty = Utf8("");
             IntPtr cpu = Utf8("cpu");
             keep.Add(model); keep.Add(tokens); keep.Add(espeak); keep.Add(empty); keep.Add(cpu);
@@ -398,7 +426,7 @@ namespace ReadBar
             Marshal.WriteIntPtr(cfg, 8, empty);         // lexicon
             Marshal.WriteIntPtr(cfg, 16, tokens);       // tokens
             Marshal.WriteIntPtr(cfg, 24, espeak);       // data_dir
-            WriteFloat(cfg, 32, 0.667f);                // noise_scale
+            WriteFloat(cfg, 32, noiseScale);            // noise_scale: how lively / varied the voice sounds
             WriteFloat(cfg, 36, 0.8f);                  // noise_scale_w
             WriteFloat(cfg, 40, 1.0f);                  // length_scale
             Marshal.WriteIntPtr(cfg, 48, empty);        // dict_dir
@@ -701,7 +729,9 @@ namespace ReadBar
         int gen;                 // current reading generation (incremented on every start/stop)
         volatile int producing;  // generation still being synthesized, or 0
 
-        public Func<int> GetWpm;          // read on the speech thread
+        public Func<int> GetWpm;
+        public Func<string, float[]> GetTune;   // voice id -> {pitch, expressiveness, treble}
+        public Func<int> GetPauseMs;          // read on the speech thread
         public Action<string> OnError;    // called on the speech thread
 
         public Speech()
@@ -785,6 +815,7 @@ namespace ReadBar
                     else if (k == "model") v.Model = val;
                     else if (k == "tokens") v.Tokens = val;
                     else if (k == "espeak") v.Espeak = val;
+                    else if (k == "default") v.Preferred = val == "1" || val.ToLowerInvariant() == "true";
                 }
                 Voices.Add(v);
                 Log.Write("Built-in voice: " + v.Name + " in " + dir);
@@ -841,8 +872,8 @@ namespace ReadBar
                 if (c.Lang != lang) continue;
                 if (best == null) { best = c; continue; }
                 // prefer modern voices; for English prefer US
-                int sc = (c.Bundled ? 4 : 0) + (c.OneCore ? 2 : 0) + (c.Lcid == 0x409 ? 1 : 0);
-                int sb = (best.Bundled ? 4 : 0) + (best.OneCore ? 2 : 0) + (best.Lcid == 0x409 ? 1 : 0);
+                int sc = (c.Preferred ? 8 : 0) + (c.Bundled ? 4 : 0) + (c.OneCore ? 2 : 0) + (c.Lcid == 0x409 ? 1 : 0);
+                int sb = (best.Preferred ? 8 : 0) + (best.Bundled ? 4 : 0) + (best.OneCore ? 2 : 0) + (best.Lcid == 0x409 ? 1 : 0);
                 if (sc > sb) best = c;
             }
             return best;
@@ -855,7 +886,10 @@ namespace ReadBar
             if (bv != null && bv.Bundled)
             {
                 IntPtr eng;
-                if (!engines.TryGetValue(voiceId, out eng)) { eng = Sherpa.Create(bv); engines[voiceId] = eng; }
+                float expr = GetTune != null ? GetTune(voiceId)[1] : 58f;
+                float noise = 0.15f + Math.Max(0, Math.Min(100, expr)) / 100f * 0.9f;
+                string ekey = voiceId + "|" + noise.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                if (!engines.TryGetValue(ekey, out eng)) { eng = Sherpa.Create(bv, noise); engines[ekey] = eng; }
                 int sr;
                 // rate -10..10 -> neural voice speed 0.5x .. 2x
                 if (string.IsNullOrEmpty(bv.Espeak) && bv.IsDanish) text = DanishText.Normalize(text);
@@ -980,8 +1014,11 @@ namespace ReadBar
                             if (gen != g) return;
                             short[] pcm = Synthesize(vid, piece, rate);
                             // inside a sentence the voices hand over with only a short gap
-                            pcm = Audio.TrimSilence(pcm, WavePlayer.SampleRate, last ? 15 : 5, last ? 220 : 60);
-                            pcm = Audio.Stretch(pcm, stretch, WavePlayer.SampleRate);
+                            int pauseMs = GetPauseMs != null ? GetPauseMs() : 220;
+                            pcm = Audio.TrimSilence(pcm, WavePlayer.SampleRate, last ? 15 : 5, last ? (int)(pauseMs * stretch) : 60);
+                            float[] tune = GetTune != null ? GetTune(vid) : new float[] { 0, 58, 0 };
+                            pcm = Audio.PitchAndSpeed(pcm, stretch, tune[0], WavePlayer.SampleRate);
+                            pcm = Audio.Treble(pcm, tune[2], WavePlayer.SampleRate);
                             if (gen != g) return;
                             Player.Enqueue(pcm, g);
                         }
@@ -998,6 +1035,34 @@ namespace ReadBar
     // ------------------------------------------------------------------ Audio processing
     static class Audio
     {
+        /// Changes speed and pitch separately. semitones: +12 = one octave higher.
+        public static short[] PitchAndSpeed(short[] x, double speed, float semitones, int sr)
+        {
+            if (Math.Abs(semitones) < 0.05f) return Stretch(x, speed, sr);
+            double p = Math.Pow(2.0, semitones / 12.0);
+            // make it p times longer without changing pitch, then play it p times faster (raises pitch by p)
+            short[] y = Stretch(x, speed / p, sr);
+            return Sherpa.Resample(y, (int)Math.Round(sr * p), sr);
+        }
+
+        /// Brighter (+dB) or softer/darker (-dB) sound: a gentle high-shelf filter above about 3 kHz.
+        public static short[] Treble(short[] x, float dB, int sr)
+        {
+            if (Math.Abs(dB) < 0.1f || x.Length == 0) return x;
+            double g = Math.Pow(10, dB / 20.0) - 1;
+            double a = Math.Exp(-2 * Math.PI * 3000.0 / sr);
+            double lp = 0;
+            short[] y = new short[x.Length];
+            for (int i = 0; i < x.Length; i++)
+            {
+                lp = (1 - a) * x[i] + a * lp;
+                double v = x[i] + g * (x[i] - lp);
+                if (v > 32767) v = 32767; if (v < -32768) v = -32768;
+                y[i] = (short)v;
+            }
+            return y;
+        }
+
         /// Removes leading/trailing silence, keeping a little of each (ms).
         public static short[] TrimSilence(short[] x, int sr, int keepLeadMs, int keepTrailMs)
         {
@@ -1571,6 +1636,182 @@ namespace ReadBar
         }
     }
 
+    /// Settings window: choose voices and tune how they sound.
+    class VoiceSettingsForm : Form
+    {
+        readonly Settings settings;
+        readonly Speech speech;
+        readonly Action onChange;
+        readonly ComboBox cbDa, cbEn;
+        readonly RadioButton rbDa, rbEn;
+        readonly TrackBar tPitch, tExpr, tTreble, tPause, tVolume;
+        readonly Label vPitch, vExpr, vTreble, vPause, vVolume;
+        readonly List<VoiceInfo> daList = new List<VoiceInfo>(), enList = new List<VoiceInfo>();
+        bool loading;
+
+        public VoiceSettingsForm(Settings settings, Speech speech, Action onChange)
+        {
+            this.settings = settings; this.speech = speech; this.onChange = onChange;
+            Text = "ReadBar - voices and sound";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            TopMost = true;
+            Font = new Font("Segoe UI", 11f);
+            BackColor = Color.FromArgb(36, 37, 50);
+            ForeColor = Color.White;
+            AutoScaleMode = AutoScaleMode.Dpi;
+
+            TableLayoutPanel t = new TableLayoutPanel();
+            t.ColumnCount = 3; t.AutoSize = true; t.Padding = new Padding(16); t.Dock = DockStyle.Top;
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+            int row = 0;
+
+            t.Controls.Add(Head("Voices"), 0, row); t.SetColumnSpan(t.GetControlFromPosition(0, row), 3); row++;
+            foreach (VoiceInfo v in speech.Voices) { if (v.IsDanish) daList.Add(v); else if (v.IsEnglish) enList.Add(v); }
+            cbDa = Combo(daList); cbEn = Combo(enList);
+            t.Controls.Add(Lbl("Danish voice"), 0, row); t.Controls.Add(cbDa, 1, row); t.Controls.Add(TestButton("da"), 2, row); row++;
+            t.Controls.Add(Lbl("English voice"), 0, row); t.Controls.Add(cbEn, 1, row); t.Controls.Add(TestButton("en"), 2, row); row++;
+
+            Label h2 = Head("Sound of the voice");
+            t.Controls.Add(h2, 0, row); t.SetColumnSpan(h2, 3); row++;
+            FlowLayoutPanel which = new FlowLayoutPanel(); which.AutoSize = true; which.Margin = new Padding(0, 0, 0, 6);
+            rbDa = new RadioButton(); rbDa.Text = "Danish voice"; rbDa.AutoSize = true; rbDa.Checked = settings.Lang != "en";
+            rbEn = new RadioButton(); rbEn.Text = "English voice"; rbEn.AutoSize = true; rbEn.Checked = settings.Lang == "en";
+            which.Controls.Add(rbDa); which.Controls.Add(rbEn);
+            t.Controls.Add(Lbl("Change the sound of:"), 0, row); t.Controls.Add(which, 1, row); t.SetColumnSpan(which, 2); row++;
+
+            tPitch = Slider(-8, 8, 1); vPitch = Val();
+            t.Controls.Add(Lbl("Pitch (lower - higher)"), 0, row); t.Controls.Add(tPitch, 1, row); t.Controls.Add(vPitch, 2, row); row++;
+            tExpr = Slider(0, 100, 5); vExpr = Val();
+            t.Controls.Add(Lbl("Expression (flat - lively)"), 0, row); t.Controls.Add(tExpr, 1, row); t.Controls.Add(vExpr, 2, row); row++;
+            tTreble = Slider(-10, 10, 1); vTreble = Val();
+            t.Controls.Add(Lbl("Treble (soft - bright)"), 0, row); t.Controls.Add(tTreble, 1, row); t.Controls.Add(vTreble, 2, row); row++;
+
+            Label h3 = Head("For all voices");
+            t.Controls.Add(h3, 0, row); t.SetColumnSpan(h3, 3); row++;
+            tPause = Slider(0, 800, 20); vPause = Val();
+            t.Controls.Add(Lbl("Pause between sentences"), 0, row); t.Controls.Add(tPause, 1, row); t.Controls.Add(vPause, 2, row); row++;
+            tVolume = Slider(5, 100, 5); vVolume = Val();
+            t.Controls.Add(Lbl("Volume"), 0, row); t.Controls.Add(tVolume, 1, row); t.Controls.Add(vVolume, 2, row); row++;
+
+            FlowLayoutPanel bottom = new FlowLayoutPanel();
+            bottom.FlowDirection = FlowDirection.RightToLeft; bottom.Dock = DockStyle.Bottom; bottom.Height = 60; bottom.Padding = new Padding(12, 8, 12, 8);
+            Button close = Btn("Close", Color.FromArgb(38, 132, 64)); close.Click += delegate { Close(); };
+            Button reset = Btn("Reset sound", Color.FromArgb(52, 54, 70));
+            reset.Click += delegate
+            {
+                string id = TunedVoice();
+                if (id != null) lock (settings) settings.Tune.Remove(id);
+                settings.PauseMs = 220; settings.Volume = 100;
+                LoadSliders(); Changed();
+            };
+            bottom.Controls.Add(close); bottom.Controls.Add(reset);
+
+            Controls.Add(t);
+            Controls.Add(bottom);
+            ClientSize = new Size(Math.Max(680, t.PreferredSize.Width), t.PreferredSize.Height + bottom.Height);
+
+            cbDa.SelectedIndexChanged += delegate { if (loading || cbDa.SelectedIndex < 0) return; settings.VoiceDa = daList[cbDa.SelectedIndex].Id; LoadSliders(); Changed(); };
+            cbEn.SelectedIndexChanged += delegate { if (loading || cbEn.SelectedIndex < 0) return; settings.VoiceEn = enList[cbEn.SelectedIndex].Id; LoadSliders(); Changed(); };
+            rbDa.CheckedChanged += delegate { LoadSliders(); };
+            EventHandler tuneChanged = delegate { if (!loading) SaveSliders(); };
+            tPitch.ValueChanged += tuneChanged; tExpr.ValueChanged += tuneChanged; tTreble.ValueChanged += tuneChanged;
+            tPause.ValueChanged += tuneChanged; tVolume.ValueChanged += tuneChanged;
+
+            loading = true;
+            VoiceInfo d = speech.VoiceFor("da", settings.VoiceDa), e = speech.VoiceFor("en", settings.VoiceEn);
+            cbDa.SelectedIndex = d != null ? daList.IndexOf(d) : -1;
+            cbEn.SelectedIndex = e != null ? enList.IndexOf(e) : -1;
+            loading = false;
+            LoadSliders();
+        }
+
+        string TunedVoice()
+        {
+            VoiceInfo v = rbEn.Checked ? speech.VoiceFor("en", settings.VoiceEn) : speech.VoiceFor("da", settings.VoiceDa);
+            return v != null ? v.Id : null;
+        }
+
+        void LoadSliders()
+        {
+            loading = true;
+            float[] tu = settings.TuneFor(TunedVoice());
+            tPitch.Value = Math.Max(tPitch.Minimum, Math.Min(tPitch.Maximum, (int)Math.Round(tu[0])));
+            tExpr.Value = Math.Max(0, Math.Min(100, (int)Math.Round(tu[1])));
+            tTreble.Value = Math.Max(tTreble.Minimum, Math.Min(tTreble.Maximum, (int)Math.Round(tu[2])));
+            tPause.Value = Math.Max(0, Math.Min(800, settings.PauseMs / 20 * 20));
+            tVolume.Value = Math.Max(5, Math.Min(100, settings.Volume / 5 * 5));
+            loading = false;
+            ShowValues();
+        }
+
+        void SaveSliders()
+        {
+            string id = TunedVoice();
+            if (id != null) lock (settings) settings.Tune[id] = new float[] { tPitch.Value, tExpr.Value, tTreble.Value };
+            settings.PauseMs = tPause.Value;
+            settings.Volume = tVolume.Value;
+            ShowValues();
+            Changed();
+        }
+
+        void ShowValues()
+        {
+            vPitch.Text = (tPitch.Value > 0 ? "+" : "") + tPitch.Value;
+            vExpr.Text = tExpr.Value + " %";
+            vTreble.Text = (tTreble.Value > 0 ? "+" : "") + tTreble.Value + " dB";
+            vPause.Text = tPause.Value + " ms";
+            vVolume.Text = tVolume.Value + " %";
+        }
+
+        void Changed() { settings.Save(); if (onChange != null) onChange(); }
+
+        Label Head(string text)
+        {
+            Label l = new Label(); l.Text = text; l.AutoSize = true; l.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
+            l.ForeColor = Color.FromArgb(120, 190, 255); l.Margin = new Padding(3, 12, 3, 6);
+            return l;
+        }
+        static Label Lbl(string text) { Label l = new Label(); l.Text = text; l.AutoSize = true; l.Anchor = AnchorStyles.Left; l.Margin = new Padding(3, 10, 16, 10); return l; }
+        static Label Val() { Label l = new Label(); l.AutoSize = true; l.Anchor = AnchorStyles.Left; l.Font = new Font("Segoe UI", 11f, FontStyle.Bold); return l; }
+        static TrackBar Slider(int min, int max, int step)
+        {
+            TrackBar b = new TrackBar(); b.Minimum = min; b.Maximum = max; b.SmallChange = step; b.LargeChange = step * 4;
+            b.TickStyle = TickStyle.None; b.Dock = DockStyle.Fill; b.BackColor = Color.FromArgb(36, 37, 50);
+            return b;
+        }
+        ComboBox Combo(List<VoiceInfo> list)
+        {
+            ComboBox c = new ComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.Dock = DockStyle.Fill; c.Margin = new Padding(3, 6, 3, 6);
+            foreach (VoiceInfo v in list) c.Items.Add(v.Name);
+            if (list.Count == 0) { c.Items.Add("(none installed)"); c.Enabled = false; }
+            return c;
+        }
+        Button TestButton(string lang)
+        {
+            Button b = Btn("▶ Test", Color.FromArgb(38, 132, 64));
+            b.Dock = DockStyle.Fill; b.Margin = new Padding(6, 4, 3, 4);
+            b.Click += delegate
+            {
+                VoiceInfo v = speech.VoiceFor(lang, lang == "da" ? settings.VoiceDa : settings.VoiceEn);
+                if (v == null) return;
+                speech.Start(lang == "da" ? "Hej! Sådan lyder jeg, når jeg læser din tekst højt. Er det en god stemme for dig?"
+                                          : "Hello! This is how I sound when I read your text aloud. Is this a good voice for you?", v.Id);
+            };
+            return b;
+        }
+        static Button Btn(string text, Color c)
+        {
+            Button b = new Button();
+            b.Text = text; b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0;
+            b.BackColor = c; b.ForeColor = Color.White; b.Size = new Size(140, 40); b.Margin = new Padding(6, 0, 0, 0);
+            return b;
+        }
+    }
+
     enum Glyph { None, Play, Pause, Stop, Picture }
 
     /// Custom-drawn button: big clear icons, never takes keyboard focus.
@@ -1821,6 +2062,8 @@ namespace ReadBar
 
             speech = new Speech();
             speech.GetWpm = delegate { return wpm; };
+            speech.GetTune = delegate (string id) { lock (settings) return settings.TuneFor(id); };
+            speech.GetPauseMs = delegate { return settings.PauseMs; };
             speech.OnError = delegate (string msg) { try { BeginInvoke((Action)delegate { Flash("Error"); MessageBox.Show(this, "Could not read the text:\n\n" + msg, "ReadBar", MessageBoxButtons.OK, MessageBoxIcon.Warning); }); } catch { } };
             speech.Player.Volume = settings.Volume;
 
@@ -2238,6 +2481,19 @@ namespace ReadBar
             else { hiddenByUser = false; Show(); DockTo(settings.Edge); }
         }
 
+        void ShowVoiceSettings()
+        {
+            using (VoiceSettingsForm f = new VoiceSettingsForm(settings, speech, delegate
+            {
+                speech.Player.Volume = settings.Volume;
+                UpdateLangButtons();
+            }))
+                f.ShowDialog();
+            VoiceInfo d = speech.VoiceFor("da", settings.VoiceDa), e = speech.VoiceFor("en", settings.VoiceEn);
+            if (d != null) speech.Warmup(d.Id, wpm);
+            if (e != null) speech.Warmup(e.Id, wpm);
+        }
+
         void ShowShortcuts()
         {
             UnregisterAllKeys();   // so pressing the old keys in the window doesn't start reading
@@ -2508,46 +2764,11 @@ namespace ReadBar
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Font = new Font("Segoe UI", 10.5f);
 
-            ToolStripMenuItem en = new ToolStripMenuItem("English voice");
-            ToolStripMenuItem da = new ToolStripMenuItem("Danish voice (dansk stemme)");
-            VoiceInfo curEn = speech.VoiceFor("en", settings.VoiceEn), curDa = speech.VoiceFor("da", settings.VoiceDa);
-            foreach (VoiceInfo v in speech.Voices)
-            {
-                VoiceInfo vv = v;
-                if (v.IsEnglish)
-                {
-                    ToolStripMenuItem it = new ToolStripMenuItem(v.Name);
-                    it.Checked = curEn != null && curEn.Id == v.Id;
-                    it.Click += delegate { settings.VoiceEn = vv.Id; settings.Save(); UpdateLangButtons(); speech.Warmup(vv.Id, wpm); };
-                    en.DropDownItems.Add(it);
-                }
-                else if (v.IsDanish)
-                {
-                    ToolStripMenuItem it = new ToolStripMenuItem(v.Name);
-                    it.Checked = curDa != null && curDa.Id == v.Id;
-                    it.Click += delegate { settings.VoiceDa = vv.Id; settings.Save(); UpdateLangButtons(); speech.Warmup(vv.Id, wpm); };
-                    da.DropDownItems.Add(it);
-                }
-            }
-            if (en.DropDownItems.Count == 0) en.DropDownItems.Add(new ToolStripMenuItem("(none installed)") { Enabled = false });
-            if (da.DropDownItems.Count == 0) da.DropDownItems.Add(new ToolStripMenuItem("(none installed)") { Enabled = false });
-            menu.Items.Add(en);
-            menu.Items.Add(da);
-            ToolStripMenuItem add = new ToolStripMenuItem("Add more voices (Windows settings)...");
-            add.Click += delegate { try { Process.Start("ms-settings:speech"); } catch { } };
-            menu.Items.Add(add);
+            ToolStripMenuItem voicesItem = new ToolStripMenuItem("Voices and sound...");
+            voicesItem.Font = new Font(menu.Font, FontStyle.Bold);
+            voicesItem.Click += delegate { BeginInvoke((Action)ShowVoiceSettings); };
+            menu.Items.Add(voicesItem);
             menu.Items.Add(new ToolStripSeparator());
-
-            ToolStripMenuItem vol = new ToolStripMenuItem("Volume");
-            foreach (int pct in new int[] { 100, 80, 60, 40, 20 })
-            {
-                int p = pct;
-                ToolStripMenuItem it = new ToolStripMenuItem(pct + " %");
-                it.Checked = settings.Volume == pct;
-                it.Click += delegate { settings.Volume = p; speech.Player.Volume = p; settings.Save(); };
-                vol.DropDownItems.Add(it);
-            }
-            menu.Items.Add(vol);
 
             ToolStripMenuItem pos = new ToolStripMenuItem("Position");
             foreach (string[] e in new string[][] { new[] { "Left", "Left side" }, new[] { "Right", "Right side" }, new[] { "Top", "Top" }, new[] { "Bottom", "Bottom" }, new[] { "Float", "Floating (not docked)" } })

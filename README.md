@@ -23,8 +23,10 @@ Needs Windows 10 or 11 (64-bit).
 | ■ **Stop** | The red square or **F4**. |
 | **[T] Picture reader** | Press the button or **F7**, then drag a box around text in a picture, video or scan. ReadBar reads it. |
 | **Speed** | Drag the blue knob or scroll the mouse wheel: **80 – 1000 words per minute**. |
-| **EN / DA / AUTO** | English, Danish, or **AUTO**: ReadBar finds the Danish and English words itself and reads each part in the right voice, even inside one sentence. Both voices are women's voices. |
-| **⚙ Settings** | Change any keyboard shortcut, pick the screen edge, volume, start with Windows. |
+| **EN / DA / AUTO** | English, Danish, or **AUTO**: ReadBar finds the Danish and English words itself and reads each part in the right voice, even inside one sentence. |
+| **Voices** | A woman and a man for both Danish and English. |
+| **Sound** | Change pitch, expression, treble, pause between sentences and volume, so it suits your ears. |
+| **⚙ Settings** | **Voices and sound...**, **Keyboard shortcuts...**, screen edge, start with Windows. |
 
 The bar sits along the edge of the screen like the Windows taskbar and stays on top. Drag the dotted handle to move it to another edge.
 
@@ -54,7 +56,9 @@ Copy the new `ReadBar.exe` into the `ReadBar` folder.
 ReadBar is MIT licensed (see [LICENSE](LICENSE)). It includes these open-source parts. Details are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 - Speech engine: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [ONNX Runtime](https://github.com/microsoft/onnxruntime)
-- Danish voice: Coqui VITS model trained on [Mozilla Common Voice](https://commonvoice.mozilla.org) (Danish)
-- English voice: [Piper](https://github.com/rhasspy/piper) "Kristin", trained on public-domain [LibriVox](https://librivox.org) recordings
+- Danish woman: Coqui VITS model trained on [Mozilla Common Voice](https://commonvoice.mozilla.org) (Danish)
+- Danish man: [Piper](https://github.com/rhasspy/piper) "talesyntese", trained on the CC0 [NST Danish](https://www.nb.no/sprakbanken/en/resource-catalogue/oai-nb-no-sbr-21/) recordings
+- English woman: Piper "Kristin", trained on public-domain [LibriVox](https://librivox.org) recordings
+- English man: Piper "Joe", trained on the CC0 [NabuCasa voice dataset](https://github.com/NabuCasa/voice-datasets)
 - AUTO language: word lists from [wordfreq](https://github.com/rspeer/wordfreq) (data CC BY-SA 4.0)
 - Picture reader (OCR): [Tesseract](https://github.com/tesseract-ocr/tesseract) with the [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) Danish and English data
