@@ -13,5 +13,6 @@ The `ReadBar` folder contains these components. ReadBar's own code is MIT licens
 | Leptonica and image libraries (libpng, libjpeg, libtiff, libwebp, openjpeg, zlib, zstd, lz4, liblzma, bzip2, libdeflate, giflib, LERC, libarchive, libxml2, libiconv, libcurl, libssh2, OpenSSL, libpsl, ICU) | `ocr/*.dll` | Their own open-source licenses (BSD/MIT/zlib/Apache style) |
 | Microsoft Visual C++ runtime | `ocr/vcruntime140*.dll`, `ocr/msvcp140-*.dll` | Microsoft redistributable |
 | tessdata_fast (Danish, English) | `ocr/tessdata` | Apache 2.0 |
+| Word frequencies from wordfreq (Robyn Speer) | `lang/lang.tsv` | CC BY-SA 4.0 (data); the file is a derived list and is shared under the same license |
 
 The OCR DLLs come from the `tesserocr` 2.13.0 Windows wheel on PyPI.

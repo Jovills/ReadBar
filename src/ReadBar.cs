@@ -193,7 +193,7 @@ namespace ReadBar
             catch (Exception ex) { Log.Write("Settings load: " + ex.Message); }
             Shortcuts.FillDefaults(s);
             s.Wpm = Math.Max(Speech.MinWpm, Math.Min(Speech.MaxWpm, s.Wpm));
-            if (s.Lang != "en" && s.Lang != "da") s.Lang = "da";
+            if (s.Lang != "en" && s.Lang != "da" && s.Lang != "auto") s.Lang = "da";
             s.Volume = Math.Max(0, Math.Min(100, s.Volume));
             if (s.Layout < 2) { s.Edge = "Top"; s.Layout = 2; }   // new CD-ORD style: one row along the top
             return s;
@@ -538,6 +538,149 @@ namespace ReadBar
         }
     }
 
+    /// Works out, word by word, whether text is Danish or English, so each part gets the right voice.
+    /// Uses word frequencies for both languages and keeps neighbouring words together (Viterbi).
+    static class LangDetect
+    {
+        class Entry { public float Da, En; public bool HasDa, HasEn; }
+        static Dictionary<string, Entry> words;
+        static Dictionary<string, float[]> tri;
+        static float triDefault = -14.5f;
+        static readonly object lk = new object();
+        public static string OverridePath;
+        const float Floor = -18.42f;        // log(1e-8): word not in that language's list
+        const float SwitchCost = 2.5f;      // how reluctant we are to change language between words
+
+        static string DataPath { get { return OverridePath ?? Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "lang", "lang.tsv"); } }
+        public static bool Available { get { return File.Exists(DataPath); } }
+
+        static void Load()
+        {
+            if (words != null) return;
+            Dictionary<string, Entry> w = new Dictionary<string, Entry>(80000);
+            Dictionary<string, float[]> t = new Dictionary<string, float[]>(20000);
+            System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+            foreach (string line in File.ReadAllLines(DataPath, Encoding.UTF8))
+            {
+                if (line.Length < 3 || line[0] == '#') continue;
+                string[] f = line.Split('\t');
+                if (f[0] == "W" && f.Length >= 4)
+                {
+                    Entry e = new Entry(); float v;
+                    if (f[2].Length > 0 && float.TryParse(f[2], System.Globalization.NumberStyles.Float, inv, out v)) { e.Da = v; e.HasDa = true; }
+                    if (f[3].Length > 0 && float.TryParse(f[3], System.Globalization.NumberStyles.Float, inv, out v)) { e.En = v; e.HasEn = true; }
+                    w[f[1]] = e;
+                }
+                else if (f[0] == "T" && f.Length >= 4)
+                {
+                    float a, b;
+                    if (float.TryParse(f[2], System.Globalization.NumberStyles.Float, inv, out a) && float.TryParse(f[3], System.Globalization.NumberStyles.Float, inv, out b))
+                        t[f[1]] = new float[] { a, b };
+                }
+                else if (f[0] == "D" && f.Length >= 2)
+                {
+                    float.TryParse(f[1], System.Globalization.NumberStyles.Float, inv, out triDefault);
+                }
+            }
+            tri = t; words = w;
+        }
+
+        static void TrigramScore(string w, out float da, out float en)
+        {
+            string p = "^" + w + "$";
+            da = 0; en = 0; int n = 0;
+            for (int i = 0; i + 3 <= p.Length; i++)
+            {
+                float[] v;
+                if (tri.TryGetValue(p.Substring(i, 3), out v)) { da += v[0]; en += v[1]; }
+                else { da += triDefault; en += triDefault; }
+                n++;
+            }
+            if (n > 0) { da /= n; en /= n; }
+        }
+
+        static void Emission(string token, bool sentenceStart, out float da, out float en)
+        {
+            string w = token.ToLowerInvariant().Replace('’', '\'');
+            Entry e;
+            if (words.TryGetValue(w, out e))
+            {
+                da = e.HasDa ? e.Da : Floor;
+                en = e.HasEn ? e.En : Floor;
+            }
+            else
+            {
+                TrigramScore(w, out da, out en);
+                da *= 2; en *= 2;
+                if (w.IndexOfAny(new char[] { 'æ', 'ø', 'å' }) >= 0) da += 5;
+            }
+            // a capital "I" in the middle of a sentence is the English word "I"
+            if (token == "I" && !sentenceStart) en += 3;
+        }
+
+        static readonly Regex Tokens = new Regex(@"[^\W\d_][\w'’-]*|\s+|\d+(?:[.,]\d+)*|[^\w\s]+", RegexOptions.Compiled);
+
+        /// Splits text into pieces, each with "da" or "en".
+        public static List<KeyValuePair<string, string>> Segment(string text, string fallback)
+        {
+            List<KeyValuePair<string, string>> result = new List<KeyValuePair<string, string>>();
+            lock (lk) { Load(); }
+            MatchCollection ms = Tokens.Matches(text);
+            List<string> toks = new List<string>();
+            foreach (Match m in ms) toks.Add(m.Value);
+            List<int> wi = new List<int>();
+            List<float[]> E = new List<float[]>();
+            bool start = true;
+            for (int i = 0; i < toks.Count; i++)
+            {
+                string t = toks[i];
+                if (char.IsLetter(t[0]))
+                {
+                    float a, b;
+                    Emission(t, start, out a, out b);
+                    wi.Add(i); E.Add(new float[] { a, b });
+                    start = false;
+                }
+                else if (t.IndexOfAny(new char[] { '.', '!', '?' }) >= 0) start = true;
+            }
+            if (wi.Count == 0) { result.Add(new KeyValuePair<string, string>(fallback, text)); return result; }
+
+            // Viterbi over two states: 0 = Danish, 1 = English
+            int n = E.Count;
+            float[,] V = new float[n, 2];
+            int[,] B = new int[n, 2];
+            V[0, 0] = E[0][0]; V[0, 1] = E[0][1];
+            for (int k = 1; k < n; k++)
+                for (int l = 0; l < 2; l++)
+                {
+                    float stay = V[k - 1, l], move = V[k - 1, 1 - l] - SwitchCost;
+                    if (stay >= move) { V[k, l] = stay + E[k][l]; B[k, l] = l; }
+                    else { V[k, l] = move + E[k][l]; B[k, l] = 1 - l; }
+                }
+            int[] path = new int[n];
+            path[n - 1] = V[n - 1, 0] >= V[n - 1, 1] ? 0 : 1;
+            for (int k = n - 1; k > 0; k--) path[k - 1] = B[k, path[k]];
+
+            string[] lab = new string[toks.Count];
+            for (int j = 0; j < n; j++) lab[wi[j]] = path[j] == 0 ? "da" : "en";
+            string cur = null;
+            StringBuilder buf = new StringBuilder();
+            for (int i = 0; i < toks.Count; i++)
+            {
+                string l = lab[i];
+                if (l != null && cur != null && l != cur && buf.ToString().Trim().Length > 0)
+                {
+                    result.Add(new KeyValuePair<string, string>(cur, buf.ToString()));
+                    buf.Length = 0;
+                }
+                if (l != null) cur = l;
+                buf.Append(toks[i]);
+            }
+            if (buf.ToString().Trim().Length > 0) result.Add(new KeyValuePair<string, string>(cur ?? fallback, buf.ToString()));
+            return result;
+        }
+    }
+
     class Speech
     {
         public const int MinWpm = 80, MaxWpm = 1000;
@@ -800,7 +943,10 @@ namespace ReadBar
             Player.Reset(g);
         }
 
-        public void Start(string text, string voiceId)
+        public void Start(string text, string voiceId) { Start(text, voiceId, null); }
+
+        /// enVoiceId != null: automatic language - voiceId is the Danish voice, enVoiceId the English one.
+        public void Start(string text, string voiceId, string enVoiceId)
         {
             int g = Interlocked.Increment(ref gen);
             Player.Reset(g);
@@ -815,15 +961,30 @@ namespace ReadBar
                         // keep only a few seconds of audio ready, so speed changes apply quickly
                         while (gen == g && Player.QueuedSeconds > 3.0) Thread.Sleep(40);
                         if (gen != g) return;
-                        int wpm = GetWpm != null ? GetWpm() : 200;
-                        int rate; double stretch;
-                        Plan(voiceId, wpm, out rate, out stretch);
-                        if (gen != g) return;
-                        short[] pcm = Synthesize(voiceId, chunk, rate);
-                        pcm = Audio.TrimSilence(pcm, WavePlayer.SampleRate, 15, 220);
-                        pcm = Audio.Stretch(pcm, stretch, WavePlayer.SampleRate);
-                        if (gen != g) return;
-                        Player.Enqueue(pcm, g);
+                        List<KeyValuePair<string, string>> parts;
+                        if (enVoiceId == null) { parts = new List<KeyValuePair<string, string>>(); parts.Add(new KeyValuePair<string, string>("", chunk)); }
+                        else
+                        {
+                            try { parts = LangDetect.Segment(chunk, "da"); }
+                            catch (Exception ex) { Log.Write("Language detection: " + ex.Message); parts = new List<KeyValuePair<string, string>>(); parts.Add(new KeyValuePair<string, string>("da", chunk)); }
+                        }
+                        for (int pi = 0; pi < parts.Count; pi++)
+                        {
+                            string vid = parts[pi].Key == "en" && enVoiceId != null ? enVoiceId : voiceId;
+                            string piece = parts[pi].Value.Trim();
+                            if (piece.Length == 0) continue;
+                            bool last = pi == parts.Count - 1;
+                            int wpm = GetWpm != null ? GetWpm() : 200;
+                            int rate; double stretch;
+                            Plan(vid, wpm, out rate, out stretch);
+                            if (gen != g) return;
+                            short[] pcm = Synthesize(vid, piece, rate);
+                            // inside a sentence the voices hand over with only a short gap
+                            pcm = Audio.TrimSilence(pcm, WavePlayer.SampleRate, last ? 15 : 5, last ? 220 : 60);
+                            pcm = Audio.Stretch(pcm, stretch, WavePlayer.SampleRate);
+                            if (gen != g) return;
+                            Player.Enqueue(pcm, g);
+                        }
                     }
                 }
                 finally
@@ -1034,7 +1195,7 @@ namespace ReadBar
             "Read / stop (one key does both)",
             "Faster",
             "Slower",
-            "Switch language (EN / DA)",
+            "Switch language (DA / EN / AUTO)",
             "Show / hide ReadBar" };
         static readonly int[][] Defaults = {
             new int[] { 0, 0x71 },                          // F2
@@ -1626,7 +1787,7 @@ namespace ReadBar
 
         FlowLayoutPanel flow;
         Label grip, lblWpm;
-        FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnMenu;
+        FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnAuto, btnMenu;
         readonly List<string> failedKeys = new List<string>();
         bool hiddenByUser;
         SpeedSlider slider;
@@ -1742,6 +1903,7 @@ namespace ReadBar
 
             btnEn = MakeButton("EN", 11f, delegate { SetLang("en"); }, "Read in English");
             btnDa = MakeButton("DA", 11f, delegate { SetLang("da"); }, "Læs på dansk");
+            btnAuto = MakeButton("AUTO", 9f, delegate { SetLang("auto"); }, "Automatic: Danish words in the Danish voice, English words in the English voice");
             btnMenu = MakeButton("⚙", 13f, delegate { ShowMenu(); }, "Settings: voices, position, keys, exit");
             btnMenu.Font = new Font("Segoe UI Symbol", 13f, FontStyle.Regular);
 
@@ -1773,6 +1935,7 @@ namespace ReadBar
                 lblWpm.Size = new Size(W, Px(40));
                 btnEn.Size = new Size(W, Px(34));
                 btnDa.Size = new Size(W, Px(34));
+                btnAuto.Size = new Size(W, Px(34));
                 btnMenu.Size = new Size(W, Px(34));
             }
             else
@@ -1786,9 +1949,10 @@ namespace ReadBar
                 lblWpm.Size = new Size(Px(78), H);
                 btnEn.Size = new Size(Px(40), H);
                 btnDa.Size = new Size(Px(40), H);
+                btnAuto.Size = new Size(Px(54), H);
                 btnMenu.Size = new Size(Px(40), H);
             }
-            Control[] order = { grip, btnPlay, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnMenu };
+            Control[] order = { grip, btnPlay, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnMenu };
             for (int i = 0; i < order.Length; i++) flow.Controls.SetChildIndex(order[i], i);
             UpdateWpmLabel();
             UpdateState();
@@ -2057,7 +2221,7 @@ namespace ReadBar
                 case "toggle": OnHotkey(); break;
                 case "faster": ChangeWpm(20); break;
                 case "slower": ChangeWpm(-20); break;
-                case "lang": SetLang(settings.Lang == "da" ? "en" : "da"); break;
+                case "lang": SetLang(settings.Lang == "da" ? "en" : settings.Lang == "en" ? "auto" : "da"); break;
                 case "hide": ToggleHidden(); break;
             }
         }
@@ -2122,11 +2286,11 @@ namespace ReadBar
                     pic = f.Result;
                 }
                 Flash("Reading...");
-                string langs = settings.Lang == "da" ? "dan+eng" : "eng+dan";
+                string langs = settings.Lang == "en" ? "eng+dan" : "dan+eng";
                 Bitmap p2 = pic;
                 string text = await Task.Run(delegate { return Ocr.Recognize(p2, langs); });
                 if (text == null || text.Trim().Length == 0) { Flash("No text"); return; }
-                speech.Start(text, v.Id);
+                StartReading(text, v);
                 UpdateState();
             }
             catch (Exception ex)
@@ -2141,7 +2305,24 @@ namespace ReadBar
         // ---------------- reading
         VoiceInfo CurrentVoice()
         {
+            if (settings.Lang == "auto")
+            {
+                VoiceInfo d = speech.VoiceFor("da", settings.VoiceDa);
+                return d ?? speech.VoiceFor("en", settings.VoiceEn);
+            }
             return settings.Lang == "da" ? speech.VoiceFor("da", settings.VoiceDa) : speech.VoiceFor("en", settings.VoiceEn);
+        }
+
+        /// Starts reading; in AUTO mode each part is read in its own language.
+        void StartReading(string text, VoiceInfo v)
+        {
+            if (settings.Lang == "auto")
+            {
+                VoiceInfo d = speech.VoiceFor("da", settings.VoiceDa), e = speech.VoiceFor("en", settings.VoiceEn);
+                if (d != null && e != null && LangDetect.Available) { speech.Start(text, d.Id, e.Id); return; }
+                if (!LangDetect.Available) Log.Write("AUTO: lang\\lang.tsv is missing, reading in one language.");
+            }
+            speech.Start(text, v.Id);
         }
 
         async void ReadSelection(bool fromHotkey)
@@ -2154,7 +2335,7 @@ namespace ReadBar
                 if (v == null) { NoVoice(); return; }
                 string text = await GetSelectedText(fromHotkey);
                 if (text == null || text.Trim().Length == 0) { Flash("No text"); return; }
-                speech.Start(text, v.Id);
+                StartReading(text, v);
                 UpdateState();
             }
             catch (Exception ex)
@@ -2273,6 +2454,14 @@ namespace ReadBar
             settings.Lang = lang;
             settings.Save();
             UpdateLangButtons();
+            if (lang == "auto")
+            {
+                VoiceInfo d = speech.VoiceFor("da", settings.VoiceDa), e = speech.VoiceFor("en", settings.VoiceEn);
+                if (d != null) speech.Warmup(d.Id, wpm);
+                if (e != null) speech.Warmup(e.Id, wpm);
+                if (d == null && e == null) NoVoice();
+                return;
+            }
             VoiceInfo v = CurrentVoice();
             if (v == null) NoVoice();
             else speech.Warmup(v.Id, wpm);
@@ -2282,6 +2471,7 @@ namespace ReadBar
         {
             btnEn.BackColor = settings.Lang == "en" ? ActiveLang : Color.FromArgb(52, 54, 70);
             btnDa.BackColor = settings.Lang == "da" ? ActiveLang : Color.FromArgb(52, 54, 70);
+            btnAuto.BackColor = settings.Lang == "auto" ? ActiveLang : Color.FromArgb(52, 54, 70);
             VoiceInfo en = speech.VoiceFor("en", settings.VoiceEn), da = speech.VoiceFor("da", settings.VoiceDa);
             tips.SetToolTip(btnEn, "Read in English" + (en != null ? " (" + en.Name + ")" : " - no English voice installed"));
             tips.SetToolTip(btnDa, "Læs på dansk" + (da != null ? " (" + da.Name + ")" : " - ingen dansk stemme installeret"));

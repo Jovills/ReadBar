@@ -7,7 +7,8 @@ Pause:    press the button again while it reads (or F3). Stop: red square (or F4
 Picture:  press the picture button (or F7), then drag a box around text in an
           image, a video or a scanned page. ReadBar reads it aloud.
 Speed:    drag the blue knob, or scroll the mouse wheel. 80-1000 words per minute.
-Language: EN or DA.
+Language: EN, DA, or AUTO (finds Danish and English words by itself and
+          reads each in the right voice).
 Keys:     gear button > Keyboard shortcuts... to change any shortcut.
 Move:     drag the dotted handle to another screen edge.
 
