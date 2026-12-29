@@ -24,8 +24,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ReadBar")]
 [assembly: AssemblyProduct("ReadBar")]
-[assembly: AssemblyVersion("1.9.1.0")]
-[assembly: AssemblyFileVersion("1.9.1.0")]
+[assembly: AssemblyVersion("1.10.0.0")]
+[assembly: AssemblyFileVersion("1.10.0.0")]
 [assembly: AssemblyInformationalVersion(ReadBar.App.Version)]
 
 namespace ReadBar
@@ -33,7 +33,7 @@ namespace ReadBar
     static class App
     {
         /// The version shown on the bar. tools/make_manifest.py copies it into update.txt.
-        public const string Version = "1.9.1";
+        public const string Version = "1.10.0";
     }
 
     // ------------------------------------------------------------------ Native
@@ -2126,12 +2126,14 @@ namespace ReadBar
         }
     }
 
-    enum Glyph { None, Play, Pause, Stop, Picture }
+    enum Glyph { None, Play, Pause, Stop, Picture, Update }
 
     /// Custom-drawn button: big clear icons, never takes keyboard focus.
     class FlatButton : Control
     {
         public Glyph Glyph;
+        Color glyphColor = Color.FromArgb(27, 155, 230);
+        public Color GlyphColor { get { return glyphColor; } set { if (glyphColor != value) { glyphColor = value; Invalidate(); } } }
         public Color HoverColor = Color.FromArgb(62, 64, 82);
         public Color DownColor = Color.FromArgb(82, 86, 110);
         bool hover, down;
@@ -2188,6 +2190,21 @@ namespace ReadBar
                 float w = size * 0.72f;
                 using (SolidBrush b = new SolidBrush(Color.FromArgb(226, 35, 26)))
                 using (System.Drawing.Drawing2D.GraphicsPath p1 = Rounded(new RectangleF(cx - w / 2, cy - w / 2, w, w), w * 0.12f)) g.FillPath(b, p1);
+            }
+            else if (Glyph == Glyph.Update)
+            {
+                // round "refresh" arrow
+                float rr = size * 0.38f;
+                using (Pen pen = new Pen(glyphColor, Math.Max(2f, size * 0.12f)))
+                {
+                    pen.StartCap = System.Drawing.Drawing2D.LineCap.Round;
+                    g.DrawArc(pen, cx - rr, cy - rr, rr * 2, rr * 2, -60, 290);
+                }
+                double a = -60 * Math.PI / 180;                 // where the arc starts: put the arrow head there
+                float ex = cx + (float)(rr * Math.Cos(a)), ey = cy + (float)(rr * Math.Sin(a));
+                float hs = size * 0.22f;
+                PointF[] head = { new PointF(ex + hs * 0.9f, ey - hs * 0.1f), new PointF(ex - hs * 0.35f, ey - hs * 0.75f), new PointF(ex - hs * 0.1f, ey + hs * 0.55f) };
+                using (SolidBrush b = new SolidBrush(glyphColor)) g.FillPolygon(b, head);
             }
             else if (Glyph == Glyph.Picture)
             {
@@ -2342,7 +2359,7 @@ namespace ReadBar
 
         FlowLayoutPanel flow;
         Label grip, lblWpm;
-        FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnAuto, btnMenu;
+        FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnAuto, btnUpd, btnMenu;
         Label lblVer;
         readonly List<string> failedKeys = new List<string>();
         bool hiddenByUser;
@@ -2463,6 +2480,8 @@ namespace ReadBar
             btnEn = MakeButton("EN", 11f, delegate { SetLang("en"); }, "Read in English");
             btnDa = MakeButton("DA", 11f, delegate { SetLang("da"); }, "Læs på dansk");
             btnAuto = MakeButton("AUTO", 9f, delegate { SetLang("auto"); }, "Automatic: Danish words in the Danish voice, English words in the English voice");
+            btnUpd = MakeButton("", 10f, delegate { CheckForUpdate(true); }, "Check for updates now (version " + App.Version + ")");
+            btnUpd.Glyph = Glyph.Update;
             btnMenu = MakeButton("⚙", 13f, delegate { ShowMenu(); }, "Settings: voices, position, keys, exit");
             lblVer = new Label();
             lblVer.Text = "v" + App.Version;
@@ -2504,6 +2523,7 @@ namespace ReadBar
                 btnDa.Size = new Size(W, Px(34));
                 btnAuto.Size = new Size(W, Px(34));
                 btnMenu.Size = new Size(W, Px(34));
+                btnUpd.Size = new Size(W, Px(34));
                 lblVer.Size = new Size(W, Px(18));
             }
             else
@@ -2519,9 +2539,10 @@ namespace ReadBar
                 btnDa.Size = new Size(Px(40), H);
                 btnAuto.Size = new Size(Px(54), H);
                 btnMenu.Size = new Size(Px(40), H);
+                btnUpd.Size = new Size(Px(40), H);
                 lblVer.Size = new Size(Px(46), H);
             }
-            Control[] order = { grip, btnPlay, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnMenu, lblVer };
+            Control[] order = { grip, btnPlay, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnUpd, btnMenu, lblVer };
             for (int i = 0; i < order.Length; i++) flow.Controls.SetChildIndex(order[i], i);
             UpdateWpmLabel();
             UpdateState();
@@ -3127,6 +3148,10 @@ namespace ReadBar
         void UpdateState()
         {
             if (pendingUpdate != null) TryInstallUpdate();
+            if (btnUpd != null)
+                btnUpd.GlyphColor = checkingUpdate ? Color.FromArgb(255, 200, 80)          // yellow: checking / downloading
+                                  : pendingUpdate != null ? Color.FromArgb(141, 198, 63)    // green: update ready, installs when reading stops
+                                  : Color.FromArgb(27, 155, 230);                           // blue: normal
             speech.Player.Poll();
             bool busy = speech.Busy;
             bool paused = speech.Player.Paused;

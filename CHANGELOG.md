@@ -1,5 +1,8 @@
 # ReadBar versions
 
+## 1.10.0
+- Update button next to the gear: click it to check for updates right away. Blue = normal, yellow = checking/downloading, green = update ready (installs as soon as reading stops).
+
 ## 1.9.1
 - Fixed: Anne (and other CD-ORD voices) did not speak. Their engine writes debug text to the console, which mixed with the sound sent back to ReadBar. The helper now sends that text to nowhere, and ReadBar skips anything before the real reply.
 
