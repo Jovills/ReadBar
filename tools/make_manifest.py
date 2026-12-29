@@ -13,7 +13,7 @@ for dp, dn, fn in os.walk(root):
             continue
         h = hashlib.sha256(open(os.path.join(dp, f), 'rb').read()).hexdigest()
         lines.append(f"{h} {os.path.getsize(os.path.join(dp, f))} {rel}")
-src = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'ReadBar.cs')
+src = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'ReadBar', 'App.cs')
 m = re.search(r'public const string Version = "([^"]+)"', open(src, encoding='utf-8-sig').read()) if os.path.exists(src) else None
 version = m.group(1) if m else datetime.datetime.now().strftime('%Y.%m.%d.%H%M')
 with open(os.path.join(root, 'update.txt'), 'w', encoding='utf-8', newline='\n') as out:

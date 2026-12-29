@@ -1,2 +1,2 @@
-src/ReadBar.exe
-src/ReadBarVoice32.exe
+src/bin/
+tests/bin/

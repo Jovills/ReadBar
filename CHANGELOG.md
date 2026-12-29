@@ -1,5 +1,10 @@
 # ReadBar versions
 
+## 2.0.1
+- The code is split into small files by topic (`src/ReadBar/...`) so it is easier for others to build on. ARCHITECTURE.md explains where everything is; CONTRIBUTING.md explains how to build, test and release.
+- Automatic tests (`tests/run.sh`).
+- No changes to how ReadBar works.
+
 ## 2.0.0
 Every feature below can be switched on and off in **⚙ → Features...**, with quick ticks in the ⚙ menu, and most have a keyboard shortcut.
 - **Follow along:** a reading window shows the text in big letters and highlights the word being read and its sentence. It scrolls by itself. Click any word to read from there. Text size, font and five colour themes (cream, yellow, white, light blue, dark).

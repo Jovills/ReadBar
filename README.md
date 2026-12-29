@@ -55,12 +55,10 @@ Change them in **⚙ → Keyboard shortcuts...**
 
 ## Build it yourself
 
-The program is one C# file: [`src/ReadBar.cs`](src/ReadBar.cs).
+The code is split into small files by topic in [`src/ReadBar`](src/ReadBar). See [ARCHITECTURE.md](ARCHITECTURE.md) for a map of the code and [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and release.
 
 - **On Windows:** double-click `src/build.bat`. It uses the C# compiler that comes with Windows.
-- **On Linux:** `src/build.sh` (needs Mono).
-
-Copy the new `ReadBar.exe` into the `ReadBar` folder, then run `python3 tools/make_manifest.py` so the updater knows about the change.
+- **On Linux / macOS:** `src/build.sh` (needs Mono). Tests: `tests/run.sh`.
 
 ## Credits
 
