@@ -1,5 +1,8 @@
 #!/bin/sh
-# Builds ReadBar.exe with Mono's C# compiler.
+# Builds ReadBar.exe with Mono's C# compiler, against the real .NET Framework 4.6.2 API
+# (so the program only uses methods that Windows has).
 cd "$(dirname "$0")"
-mcs -langversion:5 -target:winexe -platform:x64 -optimize+ -win32icon:ReadBar.ico \
-    -r:System.Windows.Forms.dll -r:System.Drawing.dll -out:ReadBar.exe ReadBar.cs
+A=/usr/lib/mono/4.6.2-api
+mcs -langversion:5 -nostdlib -target:winexe -platform:x64 -optimize+ -win32icon:ReadBar.ico \
+  -r:$A/mscorlib.dll -r:$A/System.dll -r:$A/System.Core.dll -r:$A/System.Drawing.dll -r:$A/System.Windows.Forms.dll \
+  -out:ReadBar.exe ReadBar.cs

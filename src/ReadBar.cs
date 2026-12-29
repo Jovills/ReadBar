@@ -2446,7 +2446,13 @@ namespace ReadBar
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.ThreadException += delegate (object s, ThreadExceptionEventArgs e) { Log.Write("UI error: " + e.Exception); };
                 AppDomain.CurrentDomain.UnhandledException += delegate (object s, UnhandledExceptionEventArgs e) { Log.Write("Fatal: " + e.ExceptionObject); };
-                Application.Run(new MainForm());
+                try { Application.Run(new MainForm()); }
+                catch (Exception ex)
+                {
+                    Log.Write("Fatal: " + ex);
+                    MessageBox.Show("ReadBar could not start:\n\n" + ex.Message + "\n\nDetails are in " + Path.Combine(Log.Dir, "log.txt"),
+                        "ReadBar", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
     }
