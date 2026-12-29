@@ -26,11 +26,17 @@ You only need to download it once. ReadBar checks GitHub when it starts and ever
 | ▶ **Read** | Highlight text in any program and press the green button or **F2**. Press again to pause. |
 | ■ **Stop** | The red square or **F4**. |
 | **[T] Picture reader** | Press the button or **F7**, then drag a box around text in a picture, video or scan. ReadBar reads it. |
+| **Follow along** | A reading window shows the text in big letters and highlights each word as it is read. Click a word to read from there. |
+| **Back / forward / repeat** | Jump one sentence back or forward, or hear it again (F6). |
+| **Read while typing** | Hear letters, words or sentences as you type them. |
+| **Read when copying** | Press Ctrl + C on any text and it is read. |
+| **Pronunciation list** | Teach ReadBar how to say names and abbreviations. |
+| **Save as sound** | Turn text into a WAV sound file to listen to later. |
 | **Speed** | Drag the blue knob or scroll the mouse wheel: **80 – 1000 words per minute**. |
 | **EN / DA / AUTO** | English, Danish, or **AUTO**: ReadBar finds the Danish and English words itself and reads each part in the right voice, even inside one sentence. |
 | **Voices** | A woman and a man for both Danish and English. ReadBar can also use voices already installed on your PC, including older 32-bit voices (for example ones installed with CD-ORD). |
 | **Sound** | Change pitch, expression, treble, pause between sentences and volume, so it suits your ears. |
-| **⚙ Settings** | **Voices and sound...**, **Keyboard shortcuts...**, screen edge, start with Windows. |
+| **⚙ Settings** | **Voices and sound...**, **Features...** (switch every feature on or off), **Keyboard shortcuts...**, bar size, screen edge, start with Windows. |
 
 The bar sits along the edge of the screen like the Windows taskbar and stays on top. Drag the dotted handle to move it to another edge.
 
@@ -42,6 +48,7 @@ The bar sits along the edge of the screen like the Windows taskbar and stays on 
 | Pause / continue | F3 |
 | Stop | F4 |
 | Read text in a picture | F7 |
+| Repeat the sentence | F6 |
 | Read / stop with one key | Ctrl + Shift + Space |
 
 Change them in **⚙ → Keyboard shortcuts...**

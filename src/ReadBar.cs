@@ -24,8 +24,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ReadBar")]
 [assembly: AssemblyProduct("ReadBar")]
-[assembly: AssemblyVersion("1.10.0.0")]
-[assembly: AssemblyFileVersion("1.10.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 [assembly: AssemblyInformationalVersion(ReadBar.App.Version)]
 
 namespace ReadBar
@@ -33,7 +33,7 @@ namespace ReadBar
     static class App
     {
         /// The version shown on the bar. tools/make_manifest.py copies it into update.txt.
-        public const string Version = "1.10.0";
+        public const string Version = "2.0.0";
     }
 
     // ------------------------------------------------------------------ Native
@@ -125,6 +125,11 @@ namespace ReadBar
         public static extern int waveOutRestart(IntPtr h);
         [DllImport("winmm.dll")]
         public static extern int waveOutClose(IntPtr h);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MMTIME { public uint wType; public uint u; public uint pad; }
+        [DllImport("winmm.dll")]
+        public static extern int waveOutGetPosition(IntPtr h, ref MMTIME t, int size);
     }
 
     // ------------------------------------------------------------------ Log
@@ -166,10 +171,23 @@ namespace ReadBar
         }
         public bool CdordKeys = true;
         public bool AutoUpdate = true;
+        // reading window (follow along)
+        public bool ShowReader = true, HighlightWord = true, HighlightSentence = true;
+        public int ReaderFontSize = 22;
+        public string ReaderFont = "Segoe UI", ReaderTheme = "cream";
+        public int ReaderX = -1, ReaderY = -1, ReaderW = 720, ReaderH = 420;
+        // other features
+        public bool NavButtons = true;       // back / forward buttons on the bar
+        public int TypingMode = 0;           // 0 off, 1 letters, 2 words, 3 sentences, 4 words and sentences
+        public bool ReadOnCopy = false;
+        public bool UseLexicon = true;
+        public int BarSize = 100;            // percent
+        public string AudioFolder = "";
         public Dictionary<string, int[]> Keys = new Dictionary<string, int[]>();   // action id -> {mods, vk}
         public int Layout = 0;
 
         static string FilePath { get { return Path.Combine(Log.Dir, "settings.txt"); } }
+        static string B(bool b) { return b ? "1" : "0"; }
 
         public static Settings Load()
         {
@@ -198,6 +216,22 @@ namespace ReadBar
                         case "pauseMs": if (int.TryParse(v, out n)) s.PauseMs = Math.Max(0, Math.Min(1000, n)); break;
                         case "cdordKeys": s.CdordKeys = v != "0"; break;
                         case "autoUpdate": s.AutoUpdate = v != "0"; break;
+                        case "showReader": s.ShowReader = v != "0"; break;
+                        case "highlightWord": s.HighlightWord = v != "0"; break;
+                        case "highlightSentence": s.HighlightSentence = v != "0"; break;
+                        case "readerFontSize": if (int.TryParse(v, out n)) s.ReaderFontSize = Math.Max(12, Math.Min(60, n)); break;
+                        case "readerFont": if (v.Length > 0) s.ReaderFont = v; break;
+                        case "readerTheme": if (v.Length > 0) s.ReaderTheme = v; break;
+                        case "readerX": if (int.TryParse(v, out n)) s.ReaderX = n; break;
+                        case "readerY": if (int.TryParse(v, out n)) s.ReaderY = n; break;
+                        case "readerW": if (int.TryParse(v, out n)) s.ReaderW = Math.Max(300, n); break;
+                        case "readerH": if (int.TryParse(v, out n)) s.ReaderH = Math.Max(200, n); break;
+                        case "navButtons": s.NavButtons = v != "0"; break;
+                        case "typingMode": if (int.TryParse(v, out n)) s.TypingMode = Math.Max(0, Math.Min(4, n)); break;
+                        case "readOnCopy": s.ReadOnCopy = v != "0"; break;
+                        case "useLexicon": s.UseLexicon = v != "0"; break;
+                        case "barSize": if (int.TryParse(v, out n)) s.BarSize = Math.Max(60, Math.Min(200, n)); break;
+                        case "audioFolder": s.AudioFolder = v; break;
                         case "layout": if (int.TryParse(v, out n)) s.Layout = n; break;
                         default:
                             if (k.StartsWith("tune."))
@@ -238,7 +272,12 @@ namespace ReadBar
                 List<string> lines = new List<string>(new string[] {
                     "wpm=" + Wpm, "lang=" + Lang, "voiceEn=" + VoiceEn, "voiceDa=" + VoiceDa,
                     "edge=" + Edge, "floatX=" + FloatX, "floatY=" + FloatY, "monitor=" + Monitor,
-                    "hotkey=" + Hotkey, "volume=" + Volume, "cdordKeys=" + (CdordKeys ? 1 : 0), "layout=" + Layout, "autoUpdate=" + (AutoUpdate ? 1 : 0) });
+                    "hotkey=" + Hotkey, "volume=" + Volume, "cdordKeys=" + (CdordKeys ? 1 : 0), "layout=" + Layout, "autoUpdate=" + (AutoUpdate ? 1 : 0),
+                    "showReader=" + B(ShowReader), "highlightWord=" + B(HighlightWord), "highlightSentence=" + B(HighlightSentence),
+                    "readerFontSize=" + ReaderFontSize, "readerFont=" + ReaderFont, "readerTheme=" + ReaderTheme,
+                    "readerX=" + ReaderX, "readerY=" + ReaderY, "readerW=" + ReaderW, "readerH=" + ReaderH,
+                    "navButtons=" + B(NavButtons), "typingMode=" + TypingMode, "readOnCopy=" + B(ReadOnCopy),
+                    "useLexicon=" + B(UseLexicon), "barSize=" + BarSize, "audioFolder=" + AudioFolder });
                 lines.Add("pauseMs=" + PauseMs);
                 List<KeyValuePair<string, float[]>> tunes;
                 lock (this) tunes = new List<KeyValuePair<string, float[]>>(Tune);
@@ -266,6 +305,45 @@ namespace ReadBar
         class Buf { public IntPtr hdr, data; public double secs; }
         readonly List<Buf> bufs = new List<Buf>();
 
+        // what was queued, in order, so we can tell which piece of text is playing right now
+        class Mark { public long Start; public int Length; public object Tag; }
+        readonly List<Mark> marks = new List<Mark>();
+        long queuedSamples;
+
+        long PlayedSamples()
+        {
+            if (h == IntPtr.Zero) return 0;
+            Native.MMTIME t = new Native.MMTIME();
+            t.wType = 2;   // TIME_SAMPLES
+            if (Native.waveOutGetPosition(h, ref t, Marshal.SizeOf(typeof(Native.MMTIME))) != 0) return 0;
+            if (t.wType == 4) return t.u / 2;   // TIME_BYTES
+            return t.u;
+        }
+
+        /// The tag of the piece playing now and how many samples into it we are.
+        public bool Current(out object tag, out int offset, out int length)
+        {
+            lock (lk)
+            {
+                tag = null; offset = 0; length = 0;
+                if (marks.Count == 0) return false;
+                long pos = PlayedSamples();
+                for (int i = 0; i < marks.Count; i++)
+                {
+                    Mark m = marks[i];
+                    if (pos < m.Start + m.Length || i == marks.Count - 1)
+                    {
+                        tag = m.Tag; length = m.Length;
+                        offset = (int)Math.Max(0, Math.Min(m.Length, pos - m.Start));
+                        // forget pieces that finished long ago
+                        if (i > 20) marks.RemoveRange(0, i - 20);
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+
         public int Volume { set { lock (lk) volume = value; } }
 
         public void Reset(int newGen)
@@ -274,6 +352,8 @@ namespace ReadBar
             {
                 gen = newGen;
                 paused = false;
+                marks.Clear();
+                queuedSamples = 0;
                 if (h != IntPtr.Zero)
                 {
                     Native.waveOutReset(h);
@@ -293,12 +373,17 @@ namespace ReadBar
             if (r != 0) { h = IntPtr.Zero; throw new Exception("Could not open the sound output (waveOutOpen error " + r + ")."); }
         }
 
-        public void Enqueue(short[] pcm, int g)
+        public void Enqueue(short[] pcm, int g) { Enqueue(pcm, g, null); }
+
+        public void Enqueue(short[] pcm, int g, object tag)
         {
             if (pcm == null || pcm.Length == 0) return;
             lock (lk)
             {
                 if (g != gen) return;
+                Mark mk = new Mark(); mk.Start = queuedSamples; mk.Length = pcm.Length; mk.Tag = tag;
+                marks.Add(mk);
+                queuedSamples += pcm.Length;
                 if (h == IntPtr.Zero) { Open(); if (paused) Native.waveOutPause(h); }
                 if (volume < 100)
                 {
@@ -1123,58 +1208,236 @@ namespace ReadBar
             Player.Reset(g);
         }
 
+        public Session Current;                              // the text being read (reading window, back/forward)
+        public Func<string, string, string> ApplyLexicon;    // (text, "da"/"en") -> text with your pronunciations
+
+        public Session MakeSession(string raw, string voiceId, string enVoiceId)
+        {
+            Session s = new Session();
+            s.Text = TextSplit.Clean(raw);
+            s.Chunks = TextSplit.Chunks(s.Text);
+            s.Voice = voiceId; s.EnVoice = enVoiceId;
+            return s;
+        }
+
         public void Start(string text, string voiceId) { Start(text, voiceId, null); }
 
         /// enVoiceId != null: automatic language - voiceId is the Danish voice, enVoiceId the English one.
         public void Start(string text, string voiceId, string enVoiceId)
         {
+            Session s = MakeSession(text, voiceId, enVoiceId);
+            Current = s;
+            StartAt(s, 0, -1);
+        }
+
+        /// Short speech that does not replace the text in the reading window (used when typing).
+        public void Say(string text, string voiceId, string enVoiceId)
+        {
+            StartAt(MakeSession(text, voiceId, enVoiceId), 0, -1);
+        }
+
+        /// Reads a session from a sentence (and optionally from a character inside it).
+        public void StartAt(Session s, int chunk, int fromChar)
+        {
             int g = Interlocked.Increment(ref gen);
             Player.Reset(g);
+            if (s == null || s.Chunks.Count == 0 || chunk >= s.Chunks.Count) return;
             producing = g;
-            List<string> chunks = TextSplit.Chunks(text);
             queue.Add(delegate
             {
                 try
                 {
-                    foreach (string chunk in chunks)
+                    Produce(s, chunk, fromChar, delegate (short[] pcm, PieceInfo info)
                     {
                         // keep only a few seconds of audio ready, so speed changes apply quickly
                         while (gen == g && Player.QueuedSeconds > 3.0) Thread.Sleep(40);
-                        if (gen != g) return;
-                        List<KeyValuePair<string, string>> parts;
-                        if (enVoiceId == null) { parts = new List<KeyValuePair<string, string>>(); parts.Add(new KeyValuePair<string, string>("", chunk)); }
-                        else
-                        {
-                            try { parts = LangDetect.Segment(chunk, "da"); }
-                            catch (Exception ex) { Log.Write("Language detection: " + ex.Message); parts = new List<KeyValuePair<string, string>>(); parts.Add(new KeyValuePair<string, string>("da", chunk)); }
-                        }
-                        for (int pi = 0; pi < parts.Count; pi++)
-                        {
-                            string vid = parts[pi].Key == "en" && enVoiceId != null ? enVoiceId : voiceId;
-                            string piece = parts[pi].Value.Trim();
-                            if (piece.Length == 0) continue;
-                            bool last = pi == parts.Count - 1;
-                            int wpm = GetWpm != null ? GetWpm() : 200;
-                            int rate; double stretch;
-                            Plan(vid, wpm, out rate, out stretch);
-                            if (gen != g) return;
-                            short[] pcm = Synthesize(vid, piece, rate);
-                            // inside a sentence the voices hand over with only a short gap
-                            int pauseMs = GetPauseMs != null ? GetPauseMs() : 220;
-                            pcm = Audio.TrimSilence(pcm, WavePlayer.SampleRate, last ? 15 : 5, last ? (int)(pauseMs * stretch) : 60);
-                            float[] tune = GetTune != null ? GetTune(vid) : new float[] { 0, 58, 0 };
-                            pcm = Audio.PitchAndSpeed(pcm, stretch, tune[0], WavePlayer.SampleRate);
-                            pcm = Audio.Treble(pcm, tune[2], WavePlayer.SampleRate);
-                            if (gen != g) return;
-                            Player.Enqueue(pcm, g);
-                        }
-                    }
+                        if (gen != g) return false;
+                        Player.Enqueue(pcm, g, info);
+                        return true;
+                    }, delegate { return gen != g; }, null);
                 }
                 finally
                 {
                     if (producing == g) producing = 0;
                 }
             });
+        }
+
+        delegate bool PieceSink(short[] pcm, PieceInfo info);
+
+        /// Makes the audio for a session, sentence by sentence, and hands each piece to the sink.
+        void Produce(Session s, int startChunk, int fromChar, PieceSink sink, Func<bool> cancelled, Action<int> progress)
+        {
+            for (int ci = Math.Max(0, startChunk); ci < s.Chunks.Count; ci++)
+            {
+                if (cancelled()) return;
+                ReadChunk c = s.Chunks[ci];
+                int a = c.Start, b = c.End;
+                string tts = c.Tts;
+                if (ci == startChunk && fromChar > c.Start && fromChar < c.End)
+                {
+                    a = fromChar;
+                    tts = s.Text.Substring(a, b - a);
+                    if (c.Tts.EndsWith(".") && !tts.TrimEnd().EndsWith(".")) tts += ".";
+                }
+
+                List<KeyValuePair<string, string>> parts;
+                if (s.EnVoice == null) { parts = new List<KeyValuePair<string, string>>(); parts.Add(new KeyValuePair<string, string>("", tts)); }
+                else
+                {
+                    try { parts = LangDetect.Segment(tts, "da"); }
+                    catch (Exception ex) { Log.Write("Language detection: " + ex.Message); parts = new List<KeyValuePair<string, string>>(); parts.Add(new KeyValuePair<string, string>("da", tts)); }
+                }
+
+                int cursor = a;
+                for (int pi = 0; pi < parts.Count; pi++)
+                {
+                    string vid = parts[pi].Key == "en" && s.EnVoice != null ? s.EnVoice : s.Voice;
+                    string piece = parts[pi].Value.Trim();
+                    if (piece.Length == 0) continue;
+                    bool last = pi == parts.Count - 1;
+
+                    // where this piece is in the shown text
+                    int ra = cursor, rb = b;
+                    if (parts.Count > 1)
+                    {
+                        string find = piece;
+                        int at = s.Text.IndexOf(find, cursor, b - cursor, StringComparison.Ordinal);
+                        if (at < 0 && find.EndsWith(".")) { find = find.TrimEnd('.'); at = find.Length > 0 ? s.Text.IndexOf(find, cursor, b - cursor, StringComparison.Ordinal) : -1; }
+                        if (at >= 0) { ra = at; rb = last ? b : at + find.Length; }
+                        else if (!last) rb = cursor;   // not found: highlight nothing for this piece
+                    }
+                    cursor = Math.Max(cursor, rb);
+
+                    VoiceInfo vinfo = FindVoice(vid);
+                    string lang = vinfo != null ? vinfo.Lang : "da";
+                    string say = ApplyLexicon != null ? ApplyLexicon(piece, lang) : piece;
+
+                    int wpm = GetWpm != null ? GetWpm() : 200;
+                    int rate; double stretch;
+                    Plan(vid, wpm, out rate, out stretch);
+                    if (cancelled()) return;
+                    short[] pcm = Synthesize(vid, say, rate);
+                    // inside a sentence the voices hand over with only a short gap
+                    int pauseMs = GetPauseMs != null ? GetPauseMs() : 220;
+                    pcm = Audio.TrimSilence(pcm, WavePlayer.SampleRate, last ? 15 : 5, last ? (int)(pauseMs * stretch) : 60);
+                    float[] tune = GetTune != null ? GetTune(vid) : new float[] { 0, 58, 0 };
+                    pcm = Audio.PitchAndSpeed(pcm, stretch, tune[0], WavePlayer.SampleRate);
+                    pcm = Audio.Treble(pcm, tune[2], WavePlayer.SampleRate);
+                    if (cancelled()) return;
+                    if (!sink(pcm, MakeInfo(s, ci, ra, rb, pcm))) return;
+                }
+                if (progress != null) progress(ci);
+            }
+        }
+
+        static readonly Regex WordRx = new Regex(@"\S+", RegexOptions.Compiled);
+
+        /// Works out roughly when each word is spoken: longer words take longer, punctuation adds a pause.
+        public static PieceInfo MakeInfo(Session s, int chunk, int ra, int rb, short[] pcm)
+        {
+            PieceInfo info = new PieceInfo();
+            info.S = s; info.Chunk = chunk;
+            List<int> ws = new List<int>(), we = new List<int>();
+            List<double> w = new List<double>(), gap = new List<double>();
+            if (rb > ra)
+                foreach (Match m in WordRx.Matches(s.Text.Substring(ra, rb - ra)))
+                {
+                    string word = m.Value;
+                    int letters = 0;
+                    foreach (char ch in word) if (char.IsLetterOrDigit(ch)) letters++;
+                    ws.Add(ra + m.Index); we.Add(ra + m.Index + m.Length);
+                    w.Add(Math.Max(1, letters) + 1.0);
+                    char lastc = word[word.Length - 1];
+                    gap.Add(".!?".IndexOf(lastc) >= 0 ? 4.0 : ",;:".IndexOf(lastc) >= 0 ? 2.5 : 0.6);
+                }
+            int n = ws.Count;
+            info.WordStart = ws.ToArray(); info.WordEnd = we.ToArray();
+            info.WordFrom = new double[n]; info.WordTo = new double[n];
+            double total = 0;
+            for (int i = 0; i < n; i++) total += w[i] + (i < n - 1 ? gap[i] : 0);
+            double cum = 0;
+            for (int i = 0; i < n; i++)
+            {
+                info.WordFrom[i] = total > 0 ? cum / total : 0;
+                cum += w[i];
+                info.WordTo[i] = total > 0 ? cum / total : 1;
+                if (i < n - 1) cum += gap[i];
+            }
+            int from, to;
+            Audio.SpeechBounds(pcm, out from, out to);
+            info.SpeechFrom = from; info.SpeechTo = to;
+            return info;
+        }
+
+        /// The piece playing now, the word being spoken (index into WordStart), and the sentence.
+        public PieceInfo Playing(out int word)
+        {
+            word = -1;
+            object tag; int off, len;
+            if (!Player.Current(out tag, out off, out len)) return null;
+            PieceInfo info = tag as PieceInfo;
+            if (info == null) return null;
+            int span = Math.Max(1, info.SpeechTo - info.SpeechFrom);
+            double t = (off - info.SpeechFrom) / (double)span;
+            for (int i = 0; i < info.WordFrom.Length; i++)
+            {
+                if (t < info.WordTo[i] || i == info.WordFrom.Length - 1) { word = t < -0.05 ? -1 : i; break; }
+            }
+            return info;
+        }
+
+        /// Writes the text as a WAV sound file instead of playing it.
+        public void RenderToFile(string text, string voiceId, string enVoiceId, string path, Action<int, int> progress, Func<bool> cancelled, Action<Exception> done)
+        {
+            Stop();
+            Session s = MakeSession(text, voiceId, enVoiceId);
+            queue.Add(delegate
+            {
+                Exception err = null;
+                string tmp = path + ".part";
+                try
+                {
+                    using (FileStream fs = File.Create(tmp))
+                    using (BinaryWriter bw = new BinaryWriter(fs))
+                    {
+                        WavHeader(bw, 0);
+                        long samples = 0;
+                        Produce(s, 0, -1, delegate (short[] pcm, PieceInfo info)
+                        {
+                            byte[] bytes = new byte[pcm.Length * 2];
+                            Buffer.BlockCopy(pcm, 0, bytes, 0, bytes.Length);
+                            bw.Write(bytes);
+                            samples += pcm.Length;
+                            return !cancelled();
+                        }, cancelled, delegate (int ci) { if (progress != null) progress(ci + 1, s.Chunks.Count); });
+                        bw.Seek(0, SeekOrigin.Begin);
+                        WavHeader(bw, samples);
+                    }
+                    if (cancelled()) { File.Delete(tmp); }
+                    else
+                    {
+                        if (File.Exists(path)) File.Delete(path);
+                        File.Move(tmp, path);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    err = ex;
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                }
+                if (done != null) done(err);
+            });
+        }
+
+        static void WavHeader(BinaryWriter w, long samples)
+        {
+            int sr = WavePlayer.SampleRate;
+            long data = samples * 2;
+            w.Write(new char[] { 'R', 'I', 'F', 'F' }); w.Write((int)(36 + data));
+            w.Write(new char[] { 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' }); w.Write(16);
+            w.Write((short)1); w.Write((short)1); w.Write(sr); w.Write(sr * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(new char[] { 'd', 'a', 't', 'a' }); w.Write((int)data);
         }
     }
 
@@ -1207,6 +1470,19 @@ namespace ReadBar
                 y[i] = (short)v;
             }
             return y;
+        }
+
+        /// Finds where speech starts and ends (in samples).
+        public static void SpeechBounds(short[] x, out int from, out int to)
+        {
+            const int thr = 600;
+            from = 0; to = x.Length;
+            int i = 0;
+            while (i < x.Length && Math.Abs((int)x[i]) < thr) i++;
+            if (i < x.Length) from = i;
+            int j = x.Length - 1;
+            while (j > from && Math.Abs((int)x[j]) < thr) j--;
+            to = Math.Max(from + 1, j + 1);
         }
 
         /// Removes leading/trailing silence, keeping a little of each (ms).
@@ -1317,6 +1593,37 @@ namespace ReadBar
     }
 
     // ------------------------------------------------------------------ Text splitting
+    /// One sentence (or part of a long one) to read, with its place in the text.
+    class ReadChunk
+    {
+        public int Start, Length;   // position in Session.Text
+        public string Tts;          // what is sent to the voice (may differ a little from the text shown)
+        public int End { get { return Start + Length; } }
+    }
+
+    /// The text being read: shown in the reading window, used for back / forward / repeat.
+    class Session
+    {
+        public string Text;
+        public List<ReadChunk> Chunks;
+        public string Voice, EnVoice;   // EnVoice != null: AUTO language
+        public int ChunkAt(int charIndex)
+        {
+            for (int i = 0; i < Chunks.Count; i++) if (charIndex < Chunks[i].End) return i;
+            return Chunks.Count - 1;
+        }
+    }
+
+    /// A piece of audio that has been queued, and the words it contains (for highlighting).
+    class PieceInfo
+    {
+        public Session S;
+        public int Chunk;
+        public int[] WordStart, WordEnd;   // positions in S.Text
+        public double[] WordFrom, WordTo;  // 0..1 of the spoken part
+        public int SpeechFrom, SpeechTo;   // samples where speech starts / ends in the piece
+    }
+
     static class TextSplit
     {
         public static string Clean(string t)
@@ -1345,49 +1652,70 @@ namespace ReadBar
             return Regex.Replace(sb.ToString(), @"[ ]{2,}", " ").Trim();
         }
 
-        public static List<string> Chunks(string text)
+        static readonly Regex SentenceEnd = new Regex(@"[.!?:;]+[""”’)\]]*(?=\s)", RegexOptions.Compiled);
+
+        /// Splits clean text (from Clean) into sentences. Each chunk knows where it is in the text,
+        /// so the reading window can highlight it and you can jump back and forward.
+        public static List<ReadChunk> Chunks(string clean)
         {
-            text = Clean(text);
-            List<string> sentences = new List<string>();
-            foreach (string para in text.Split('\n'))
+            List<ReadChunk> list = new List<ReadChunk>();
+            int p = 0;
+            while (p < clean.Length)
             {
-                string ptext = para.Trim();
-                if (ptext.Length == 0) continue;
-                // headings and list items have no full stop: add one so the voice pauses
-                if (".!?:;,".IndexOf(ptext[ptext.Length - 1]) < 0) ptext += ".";
-                ptext = Regex.Replace(ptext, @"^[•·*–-]\s*", "");
-                foreach (string s in Regex.Split(ptext, @"(?<=[.!?:;])\s+"))
-                {
-                    string t = s.Trim();
-                    if (t.Length == 0) continue;
-                    // split very long sentences at commas / spaces
-                    while (t.Length > 260)
-                    {
-                        int cut = t.LastIndexOfAny(new char[] { ',', ')', '–' }, 220);
-                        if (cut < 80) cut = t.LastIndexOf(' ', 220);
-                        if (cut < 40) cut = 220;
-                        sentences.Add(t.Substring(0, cut + 1).Trim());
-                        t = t.Substring(cut + 1).Trim();
-                    }
-                    if (t.Length > 0) sentences.Add(t);
-                }
+                int nl = clean.IndexOf('\n', p);
+                int pe = nl < 0 ? clean.Length : nl;
+                AddParagraph(clean, p, pe, list);
+                p = pe + 1;
             }
-            // group short sentences together; keep the first piece small so reading starts fast
-            List<string> chunks = new List<string>();
-            StringBuilder cur = new StringBuilder();
-            foreach (string s in sentences)
+            return list;
+        }
+
+        static void AddParagraph(string text, int ps, int pe, List<ReadChunk> list)
+        {
+            while (ps < pe && char.IsWhiteSpace(text[ps])) ps++;
+            while (pe > ps && char.IsWhiteSpace(text[pe - 1])) pe--;
+            if (pe <= ps) return;
+            string para = text.Substring(ps, pe - ps);
+            List<int[]> ranges = new List<int[]>();
+            int start = 0;
+            foreach (Match m in SentenceEnd.Matches(para))
             {
-                int limit = chunks.Count == 0 ? 90 : 200;
-                if (cur.Length > 0 && cur.Length + s.Length + 1 > limit)
-                {
-                    chunks.Add(cur.ToString());
-                    cur.Length = 0;
-                }
-                if (cur.Length > 0) cur.Append(' ');
-                cur.Append(s);
+                int end = m.Index + m.Length;
+                if (end > start) ranges.Add(new int[] { start, end });
+                start = end;
             }
-            if (cur.Length > 0) chunks.Add(cur.ToString());
-            return chunks;
+            if (start < para.Length) ranges.Add(new int[] { start, para.Length });
+            bool first = true;
+            for (int i = 0; i < ranges.Count; i++)
+            {
+                int s0 = ranges[i][0], s1 = ranges[i][1];
+                while (s0 < s1 && char.IsWhiteSpace(para[s0])) s0++;
+                while (s1 > s0 && char.IsWhiteSpace(para[s1 - 1])) s1--;
+                if (s1 <= s0) continue;
+                // very long sentences are cut at a comma or space
+                while (s1 - s0 > 260)
+                {
+                    int cut = para.LastIndexOfAny(new char[] { ',', ')', '–' }, s0 + 220, 220 - 80);
+                    if (cut < 0) cut = para.LastIndexOf(' ', s0 + 220, 220 - 40);
+                    if (cut < 0) cut = s0 + 220;
+                    Add(text, ps + s0, ps + cut + 1, first, false, list);
+                    first = false;
+                    s0 = cut + 1;
+                    while (s0 < s1 && char.IsWhiteSpace(para[s0])) s0++;
+                }
+                if (s1 > s0) { Add(text, ps + s0, ps + s1, first, i == ranges.Count - 1, list); first = false; }
+            }
+        }
+
+        static void Add(string text, int a, int b, bool paraStart, bool paraEnd, List<ReadChunk> list)
+        {
+            ReadChunk c = new ReadChunk();
+            c.Start = a; c.Length = b - a;
+            string tts = text.Substring(a, b - a);
+            if (paraStart) tts = Regex.Replace(tts, @"^[•·*–-]\s*", "");            // list bullets are not read
+            if (paraEnd && tts.Length > 0 && ".!?:;,".IndexOf(tts[tts.Length - 1]) < 0) tts += ".";   // headings: pause after
+            c.Tts = tts;
+            list.Add(c);
         }
     }
 
@@ -1565,23 +1893,35 @@ namespace ReadBar
     {
         public const int MOD_ALT = 1, MOD_CTRL = 2, MOD_SHIFT = 4;
         // id, name shown to the user, default modifiers, default key
-        public static readonly string[] Ids = { "read", "pause", "stop", "picture", "toggle", "faster", "slower", "lang", "hide" };
+        public static readonly string[] Ids = { "read", "pause", "stop", "picture", "toggle", "back", "forward", "repeat", "save",
+                                                "faster", "slower", "lang", "reader", "typing", "copyread", "hide" };
         public static readonly string[] Names = {
             "Read highlighted text",
             "Pause / continue",
             "Stop reading",
             "Read text in a picture (draw a box)",
             "Read / stop (one key does both)",
+            "Back one sentence",
+            "Forward one sentence",
+            "Repeat the sentence",
+            "Save highlighted text as a sound file",
             "Faster",
             "Slower",
             "Switch language (DA / EN / AUTO)",
+            "Reading window on / off",
+            "Read while typing on / off",
+            "Read when I copy on / off",
             "Show / hide ReadBar" };
         static readonly int[][] Defaults = {
-            new int[] { 0, 0x71 },                          // F2
-            new int[] { 0, 0x72 },                          // F3
-            new int[] { 0, 0x73 },                          // F4
-            new int[] { 0, 0x76 },                          // F7
+            new int[] { 0, 0x71 },                          // F2  read
+            new int[] { 0, 0x72 },                          // F3  pause
+            new int[] { 0, 0x73 },                          // F4  stop
+            new int[] { 0, 0x76 },                          // F7  picture
             new int[] { MOD_CTRL | MOD_SHIFT, 0x20 },       // Ctrl+Shift+Space
+            new int[] { 0, 0 },                             // back
+            new int[] { 0, 0 },                             // forward
+            new int[] { 0, 0x75 },                          // F6  repeat (like CD-ORD)
+            new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 },
             new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 } };
 
         public static int[] Default(string id) { int i = Array.IndexOf(Ids, id); return new int[] { Defaults[i][0], Defaults[i][1] }; }
@@ -2126,7 +2466,767 @@ namespace ReadBar
         }
     }
 
-    enum Glyph { None, Play, Pause, Stop, Picture, Update }
+    // ------------------------------------------------------------------ Read while typing
+    /// Keeps track of what you type and decides what to say: letters, words and/or sentences.
+    class TypingBuffer
+    {
+        readonly StringBuilder word = new StringBuilder(), sentence = new StringBuilder();
+        public int Mode;   // 1 letters (+ words), 2 words, 3 sentences, 4 words and sentences
+
+        public void Reset() { word.Length = 0; sentence.Length = 0; }
+
+        public void Backspace()
+        {
+            if (word.Length > 0) word.Length--;
+            if (sentence.Length > 0) sentence.Length--;
+        }
+
+        /// Returns what to say for this character, or null.
+        public string Char(char c, string lang)
+        {
+            if (char.IsLetterOrDigit(c) || ((c == '\'' || c == '-') && word.Length > 0))
+            {
+                word.Append(c); sentence.Append(c);
+                return Mode == 1 ? LetterName(c, lang) : null;
+            }
+            sentence.Append(c);
+            return Boundary(".!?".IndexOf(c) >= 0);
+        }
+
+        /// Enter: the sentence (and word) is finished.
+        public string Enter() { string r = Boundary(true); sentence.Length = 0; return r; }
+
+        string Boundary(bool end)
+        {
+            string w = word.ToString(); word.Length = 0;
+            string sent = sentence.ToString().Trim();
+            string say = null;
+            if ((Mode == 1 || Mode == 2) && w.Length > 0) say = w;
+            else if (Mode == 3 && end && sent.Length > 0) say = sent;
+            else if (Mode == 4) say = end && sent.Length > 0 ? sent : (w.Length > 0 ? w : null);
+            if (end) sentence.Length = 0;
+            return say;
+        }
+
+        static readonly Dictionary<char, string> DaLetters = new Dictionary<char, string> {
+            {'a',"a"},{'b',"be"},{'c',"se"},{'d',"de"},{'e',"e"},{'f',"æf"},{'g',"ge"},{'h',"hå"},{'i',"i"},{'j',"jåd"},
+            {'k',"kå"},{'l',"æl"},{'m',"æm"},{'n',"æn"},{'o',"o"},{'p',"pe"},{'q',"ku"},{'r',"ær"},{'s',"æs"},{'t',"te"},
+            {'u',"u"},{'v',"ve"},{'w',"dobbelt-ve"},{'x',"æks"},{'y',"y"},{'z',"sæt"},{'æ',"æ"},{'ø',"ø"},{'å',"å"} };
+        static readonly Dictionary<char, string> EnLetters = new Dictionary<char, string> {
+            {'a',"ay"},{'b',"bee"},{'c',"see"},{'d',"dee"},{'e',"ee"},{'f',"eff"},{'g',"gee"},{'h',"aitch"},{'i',"eye"},{'j',"jay"},
+            {'k',"kay"},{'l',"el"},{'m',"em"},{'n',"en"},{'o',"oh"},{'p',"pee"},{'q',"cue"},{'r',"ar"},{'s',"ess"},{'t',"tee"},
+            {'u',"you"},{'v',"vee"},{'w',"double you"},{'x',"ex"},{'y',"why"},{'z',"zed"} };
+        static readonly string[] DaDigits = { "nul", "en", "to", "tre", "fire", "fem", "seks", "syv", "otte", "ni" };
+        static readonly string[] EnDigits = { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine" };
+
+        public static string LetterName(char c, string lang)
+        {
+            char l = char.ToLowerInvariant(c);
+            if (char.IsDigit(c)) return (lang == "en" ? EnDigits : DaDigits)[c - '0'];
+            string n;
+            if (lang == "en" && EnLetters.TryGetValue(l, out n)) return n;
+            if (DaLetters.TryGetValue(l, out n)) return n;
+            return c.ToString();
+        }
+    }
+
+    /// Watches the keyboard (only while "read while typing" is on) and turns key presses into characters.
+    /// Nothing is saved or sent anywhere: the characters only go to the TypingBuffer.
+    static class TypingHook
+    {
+        delegate IntPtr LowLevelProc(int code, IntPtr wParam, IntPtr lParam);
+        [StructLayout(LayoutKind.Sequential)] struct KBD { public uint vk, scan, flags, time; public IntPtr extra; }
+        [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int cbSize, flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public Native.RECT rc; }
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, LowLevelProc fn, IntPtr mod, uint thread);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+        [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buf, int size, uint flags, IntPtr hkl);
+        [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+
+        static IntPtr hook = IntPtr.Zero;
+        static LowLevelProc proc;          // kept so it isn't garbage collected
+        public static Action<uint, uint, int> KeyDown;   // vk, scan, modifiers at the moment of the key press (called on the UI thread)
+        public const int MShift = 1, MCtrl = 2, MAlt = 4, MWin = 8;
+        static Control invoker;
+
+        public static bool On { get { return hook != IntPtr.Zero; } }
+
+        public static void Start(Control ui)
+        {
+            if (hook != IntPtr.Zero) return;
+            invoker = ui;
+            proc = Callback;
+            hook = SetWindowsHookEx(13 /*WH_KEYBOARD_LL*/, proc, GetModuleHandle(null), 0);
+            if (hook == IntPtr.Zero) Log.Write("Read while typing: could not watch the keyboard (" + Marshal.GetLastWin32Error() + ").");
+        }
+
+        public static void Stop()
+        {
+            if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
+            hook = IntPtr.Zero;
+        }
+
+        static IntPtr Callback(int code, IntPtr wParam, IntPtr lParam)
+        {
+            if (code >= 0 && (wParam.ToInt32() == 0x100 || wParam.ToInt32() == 0x104))
+            {
+                KBD k = (KBD)Marshal.PtrToStructure(lParam, typeof(KBD));
+                if ((k.flags & 0x10) == 0 && KeyDown != null && invoker != null)   // skip keys sent by programs (like our own Ctrl+C)
+                {
+                    uint vk = k.vk, sc = k.scan;
+                    int mods = ((Native.GetAsyncKeyState(0x10) & 0x8000) != 0 ? MShift : 0) | ((Native.GetAsyncKeyState(0x11) & 0x8000) != 0 ? MCtrl : 0) |
+                               ((Native.GetAsyncKeyState(0x12) & 0x8000) != 0 ? MAlt : 0) |
+                               (((Native.GetAsyncKeyState(0x5B) | Native.GetAsyncKeyState(0x5C)) & 0x8000) != 0 ? MWin : 0);
+                    try { invoker.BeginInvoke(KeyDown, vk, sc, mods); } catch { }
+                }
+            }
+            return CallNextHookEx(hook, code, wParam, lParam);
+        }
+
+        /// The character a key makes in the program you are typing in ('\0' if none).
+        public static string CharFor(uint vk, uint scan, int mods, out bool skip)
+        {
+            skip = false;
+            IntPtr fg = GetForegroundWindow();
+            uint pid;
+            uint thread = GetWindowThreadProcessId(fg, out pid);
+            if (pid == (uint)Process.GetCurrentProcess().Id) { skip = true; return null; }   // typing in ReadBar's own windows
+            if (IsPasswordField(thread)) { skip = true; return null; }
+            byte[] state = new byte[256];
+            bool shift = (mods & MShift) != 0, ctrl = (mods & MCtrl) != 0, alt = (mods & MAlt) != 0;
+            if (shift) state[0x10] = 0x80;
+            if (ctrl) state[0x11] = 0x80;
+            if (alt) state[0x12] = 0x80;
+            if (ctrl && alt) { state[0xA2] = 0x80; state[0xA5] = 0x80; }   // AltGr (Danish @ £ $ € { [ ] })
+            if ((GetKeyState(0x14) & 1) != 0) state[0x14] = 1;              // Caps Lock
+            StringBuilder sb = new StringBuilder(8);
+            int n = ToUnicodeEx(vk, scan, state, sb, sb.Capacity, 4 /*don't change the keyboard state*/, GetKeyboardLayout(thread));
+            return n > 0 ? sb.ToString(0, n) : null;
+        }
+
+        /// Never read aloud what you type into a password box (works for normal Windows password boxes).
+        static bool IsPasswordField(uint thread)
+        {
+            GUITHREADINFO gi = new GUITHREADINFO();
+            gi.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+            if (!GetGUIThreadInfo(thread, ref gi) || gi.focus == IntPtr.Zero) return false;
+            StringBuilder cls = new StringBuilder(64);
+            GetClassName(gi.focus, cls, 64);
+            string c = cls.ToString().ToLowerInvariant();
+            return c.Contains("edit") && (GetWindowLong(gi.focus, -16) & 0x20) != 0;   // ES_PASSWORD
+        }
+    }
+
+    // ------------------------------------------------------------------ Pronunciation list
+    /// Your own list of words and how they should be said, e.g. "CS2" -> "C S to".
+    static class Lexicon
+    {
+        public class Entry { public string Write, Say, Lang; public Regex Rx; }
+        static volatile List<Entry> entries = new List<Entry>();
+        static string FilePath { get { return Path.Combine(Log.Dir, "pronunciation.txt"); } }
+
+        public static List<Entry> Entries { get { return new List<Entry>(entries); } }
+
+        public static void Load()
+        {
+            List<Entry> l = new List<Entry>();
+            try
+            {
+                if (File.Exists(FilePath))
+                    foreach (string line in File.ReadAllLines(FilePath, Encoding.UTF8))
+                    {
+                        if (line.Trim().Length == 0 || line.StartsWith("#")) continue;
+                        string[] f = line.Split('\t');
+                        if (f.Length >= 2 && f[0].Trim().Length > 0) l.Add(Make(f[0], f[1], f.Length >= 3 ? f[2] : "all"));
+                    }
+            }
+            catch (Exception ex) { Log.Write("Pronunciation list: " + ex.Message); }
+            Set(l);
+        }
+
+        public static Entry Make(string write, string say, string lang)
+        {
+            Entry e = new Entry();
+            e.Write = write.Trim(); e.Say = say.Trim(); e.Lang = (lang ?? "all").Trim().ToLowerInvariant();
+            if (e.Lang != "da" && e.Lang != "en") e.Lang = "all";
+            e.Rx = new Regex(@"(?<![\p{L}\p{N}])" + Regex.Escape(e.Write) + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return e;
+        }
+
+        static void Set(List<Entry> l)
+        {
+            l.Sort(delegate (Entry a, Entry b) { return b.Write.Length.CompareTo(a.Write.Length); });   // longest first
+            entries = l;
+        }
+
+        public static void Save(List<Entry> l)
+        {
+            Set(new List<Entry>(l));
+            try
+            {
+                Directory.CreateDirectory(Log.Dir);
+                List<string> lines = new List<string>();
+                lines.Add("# ReadBar pronunciation list: written<TAB>say it as<TAB>all/da/en");
+                foreach (Entry e in l) lines.Add(e.Write.Replace("\t", " ") + "\t" + e.Say.Replace("\t", " ") + "\t" + e.Lang);
+                File.WriteAllLines(FilePath, lines.ToArray(), Encoding.UTF8);
+            }
+            catch (Exception ex) { Log.Write("Pronunciation list save: " + ex.Message); }
+        }
+
+        public static string Apply(string text, string lang)
+        {
+            List<Entry> l = entries;
+            foreach (Entry e in l)
+                if (e.Lang == "all" || e.Lang == lang) text = e.Rx.Replace(text, e.Say.Replace("$", "$$"));
+            return text;
+        }
+    }
+
+    /// Window for editing the pronunciation list.
+    class PronunciationForm : Form
+    {
+        readonly DataGridView grid = new DataGridView();
+        public Action<string, string> Test;   // (text, lang)
+
+        public PronunciationForm()
+        {
+            Text = "ReadBar - how words are said";
+            StartPosition = FormStartPosition.CenterScreen;
+            Size = new Size(760, 520); MinimumSize = new Size(560, 360);
+            TopMost = true;
+            Font = new Font("Segoe UI", 11f);
+            BackColor = Color.FromArgb(36, 37, 50); ForeColor = Color.White;
+
+            Label help = new Label();
+            help.Text = "Write a word the way it is written, and how ReadBar should say it. For example: \"CS2\" → \"C S to\", or a name the voice says wrong.";
+            help.Dock = DockStyle.Top; help.Height = 56; help.Padding = new Padding(12, 10, 12, 0);
+
+            grid.Dock = DockStyle.Fill;
+            grid.BackgroundColor = Color.FromArgb(44, 46, 60);
+            grid.BorderStyle = BorderStyle.None;
+            grid.EnableHeadersVisualStyles = false;
+            grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(52, 54, 70);
+            grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            grid.DefaultCellStyle.BackColor = Color.FromArgb(44, 46, 60);
+            grid.DefaultCellStyle.ForeColor = Color.White;
+            grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(40, 110, 200);
+            grid.RowHeadersVisible = false;
+            grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            grid.RowTemplate.Height = 34;
+            grid.ColumnHeadersHeight = 34;
+            grid.Columns.Add("write", "Written");
+            grid.Columns.Add("say", "Say it as");
+            DataGridViewComboBoxColumn lang = new DataGridViewComboBoxColumn();
+            lang.Name = "lang"; lang.HeaderText = "Language";
+            lang.Items.AddRange(new object[] { "Both", "Danish", "English" });
+            lang.FlatStyle = FlatStyle.Flat;
+            grid.Columns.Add(lang);
+            grid.Columns[2].FillWeight = 50;
+            foreach (Lexicon.Entry e in Lexicon.Entries)
+                grid.Rows.Add(e.Write, e.Say, e.Lang == "da" ? "Danish" : e.Lang == "en" ? "English" : "Both");
+            grid.DefaultValuesNeeded += delegate (object s, DataGridViewRowEventArgs e) { e.Row.Cells[2].Value = "Both"; };
+
+            FlowLayoutPanel bottom = new FlowLayoutPanel();
+            bottom.Dock = DockStyle.Bottom; bottom.Height = 60; bottom.Padding = new Padding(10, 8, 10, 8); bottom.FlowDirection = FlowDirection.RightToLeft;
+            Button save = B("Save", Color.FromArgb(38, 132, 64)); save.Click += delegate { SaveList(); DialogResult = DialogResult.OK; Close(); };
+            Button cancel = B("Cancel", Color.FromArgb(52, 54, 70)); cancel.Click += delegate { Close(); };
+            Button del = B("Delete row", Color.FromArgb(52, 54, 70));
+            del.Click += delegate { foreach (DataGridViewRow r in grid.SelectedRows) if (!r.IsNewRow) grid.Rows.Remove(r); if (grid.CurrentRow != null && !grid.CurrentRow.IsNewRow && grid.SelectedRows.Count == 0) grid.Rows.Remove(grid.CurrentRow); };
+            Button test = B("▶ Test", Color.FromArgb(38, 132, 64));
+            test.Click += delegate
+            {
+                if (grid.CurrentRow == null || Test == null) return;
+                object say = grid.CurrentRow.Cells[1].Value; object lg = grid.CurrentRow.Cells[2].Value;
+                if (say != null) Test(say.ToString(), "" + lg == "English" ? "en" : "" + lg == "Danish" ? "da" : "");
+            };
+            bottom.Controls.Add(save); bottom.Controls.Add(cancel); bottom.Controls.Add(del); bottom.Controls.Add(test);
+
+            Controls.Add(grid); Controls.Add(help); Controls.Add(bottom);
+        }
+
+        static Button B(string t, Color c)
+        {
+            Button b = new Button(); b.Text = t; b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0;
+            b.BackColor = c; b.ForeColor = Color.White; b.Size = new Size(130, 40); b.Margin = new Padding(6, 0, 0, 0);
+            return b;
+        }
+
+        void SaveList()
+        {
+            grid.EndEdit();
+            List<Lexicon.Entry> l = new List<Lexicon.Entry>();
+            foreach (DataGridViewRow r in grid.Rows)
+            {
+                if (r.IsNewRow) continue;
+                string w = "" + r.Cells[0].Value, sy = "" + r.Cells[1].Value, lg = "" + r.Cells[2].Value;
+                if (w.Trim().Length == 0) continue;
+                l.Add(Lexicon.Make(w, sy, lg == "Danish" ? "da" : lg == "English" ? "en" : "all"));
+            }
+            Lexicon.Save(l);
+        }
+    }
+
+    /// "Features" window: every extra feature can be switched on and off here (like CD-ORD's settings).
+    class FeaturesForm : Form
+    {
+        readonly Settings st;
+        readonly Action changed;
+        public Action EditLexicon, SaveSound;
+        readonly FlowLayoutPanel body = new FlowLayoutPanel();
+        static readonly string[] FontNames = { "Segoe UI", "Verdana", "Arial", "Calibri", "Tahoma", "Comic Sans MS" };
+        static readonly string[] ThemeIds = { "cream", "yellow", "white", "blue", "dark" };
+        static readonly string[] ThemeNames = { "Cream", "Yellow", "White", "Light blue", "Dark" };
+        static readonly int[] Sizes = { 80, 100, 125, 150 };
+        static readonly string[] SizeNames = { "Small", "Normal", "Large", "Extra large" };
+
+        public FeaturesForm(Settings st, Action changed)
+        {
+            this.st = st; this.changed = changed;
+            Text = "ReadBar - features";
+            StartPosition = FormStartPosition.CenterScreen;
+            FormBorderStyle = FormBorderStyle.Sizable; MaximizeBox = false; MinimizeBox = false;
+            TopMost = true;
+            Font = new Font("Segoe UI", 11f);
+            BackColor = Color.FromArgb(36, 37, 50); ForeColor = Color.White;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Size = new Size(680, Math.Min(860, Screen.PrimaryScreen.WorkingArea.Height - 40));
+
+            body.Dock = DockStyle.Fill; body.FlowDirection = FlowDirection.TopDown; body.WrapContents = false;
+            body.AutoScroll = true; body.Padding = new Padding(18, 8, 18, 8);
+
+            Head("Follow along (reading window)");
+            Check("Show the reading window when ReadBar reads", st.ShowReader, delegate (bool v) { st.ShowReader = v; });
+            Check("Highlight the word being read", st.HighlightWord, delegate (bool v) { st.HighlightWord = v; });
+            Check("Highlight the whole sentence", st.HighlightSentence, delegate (bool v) { st.HighlightSentence = v; });
+            Row("Text size", Slider(12, 60, st.ReaderFontSize, delegate (int v) { st.ReaderFontSize = v; }, " pt"));
+            Row("Font", Combo(FontNames, Array.IndexOf(FontNames, st.ReaderFont), delegate (int i) { st.ReaderFont = FontNames[i]; }));
+            Row("Colours", Combo(ThemeNames, Array.IndexOf(ThemeIds, st.ReaderTheme), delegate (int i) { st.ReaderTheme = ThemeIds[i]; }));
+            Note("Click any word in the reading window to read from there.");
+
+            Head("The bar");
+            Check("Show back and forward buttons on the bar", st.NavButtons, delegate (bool v) { st.NavButtons = v; });
+            Row("Bar size", Combo(SizeNames, Array.IndexOf(Sizes, st.BarSize), delegate (int i) { st.BarSize = Sizes[i]; }));
+
+            Head("Read while typing");
+            string[] modes = { "Off", "Letters (and the word when it is finished)", "Words", "Sentences", "Words and sentences" };
+            for (int i = 0; i < modes.Length; i++)
+            {
+                int mode = i;
+                RadioButton rb = new RadioButton();
+                rb.Text = modes[i]; rb.AutoSize = true; rb.Checked = st.TypingMode == i; rb.Margin = new Padding(14, 2, 3, 2);
+                rb.CheckedChanged += delegate { if (rb.Checked) { st.TypingMode = mode; Changed(); } };
+                body.Controls.Add(rb);
+            }
+            Note("ReadBar never reads normal Windows password boxes. Turn this off when you type a password in a web browser.");
+
+            Head("Read when copying");
+            Check("Read text when I copy it (Ctrl + C)", st.ReadOnCopy, delegate (bool v) { st.ReadOnCopy = v; });
+
+            Head("How words are said");
+            Check("Use my pronunciation list", st.UseLexicon, delegate (bool v) { st.UseLexicon = v; });
+            body.Controls.Add(Btn("Edit the list...", delegate { if (EditLexicon != null) EditLexicon(); }));
+
+            Head("Sound files");
+            body.Controls.Add(Btn("Save highlighted text as a sound file...", delegate { if (SaveSound != null) SaveSound(); }));
+            Note("You can also use \"Save sound\" in the reading window. Files are saved as WAV, which plays on phones and computers.");
+
+            FlowLayoutPanel bottom = new FlowLayoutPanel();
+            bottom.Dock = DockStyle.Bottom; bottom.Height = 60; bottom.Padding = new Padding(12, 8, 12, 8); bottom.FlowDirection = FlowDirection.RightToLeft;
+            Button close = new Button(); close.Text = "Close"; close.FlatStyle = FlatStyle.Flat; close.FlatAppearance.BorderSize = 0;
+            close.BackColor = Color.FromArgb(38, 132, 64); close.ForeColor = Color.White; close.Size = new Size(130, 40);
+            close.Click += delegate { Close(); };
+            bottom.Controls.Add(close);
+            Controls.Add(body); Controls.Add(bottom);
+        }
+
+        void Changed() { st.Save(); if (changed != null) changed(); }
+
+        void Head(string t)
+        {
+            Label l = new Label(); l.Text = t; l.AutoSize = true; l.Font = new Font("Segoe UI", 12.5f, FontStyle.Bold);
+            l.ForeColor = Color.FromArgb(120, 190, 255); l.Margin = new Padding(0, 16, 0, 4);
+            body.Controls.Add(l);
+        }
+        void Note(string t)
+        {
+            Label l = new Label(); l.Text = t; l.AutoSize = true; l.MaximumSize = new Size(580, 0); l.ForeColor = Color.FromArgb(170, 172, 190);
+            l.Font = new Font("Segoe UI", 10f); l.Margin = new Padding(14, 2, 0, 4);
+            body.Controls.Add(l);
+        }
+        void Check(string t, bool val, Action<bool> set)
+        {
+            CheckBox c = new CheckBox(); c.Text = t; c.AutoSize = true; c.Checked = val; c.Margin = new Padding(14, 3, 3, 3);
+            c.CheckedChanged += delegate { set(c.Checked); Changed(); };
+            body.Controls.Add(c);
+        }
+        void Row(string label, Control ctl)
+        {
+            FlowLayoutPanel r = new FlowLayoutPanel(); r.AutoSize = true; r.WrapContents = false; r.Margin = new Padding(14, 2, 0, 2);
+            Label l = new Label(); l.Text = label; l.Width = 110; l.TextAlign = ContentAlignment.MiddleLeft; l.Height = 34;
+            r.Controls.Add(l); r.Controls.Add(ctl);
+            body.Controls.Add(r);
+        }
+        Control Slider(int min, int max, int val, Action<int> set, string unit)
+        {
+            FlowLayoutPanel p = new FlowLayoutPanel(); p.AutoSize = true; p.WrapContents = false; p.Margin = Padding.Empty;
+            TrackBar t = new TrackBar(); t.Minimum = min; t.Maximum = max; t.Value = Math.Max(min, Math.Min(max, val));
+            t.TickStyle = TickStyle.None; t.Width = 300; t.BackColor = BackColor;
+            Label v = new Label(); v.Text = t.Value + unit; v.Width = 70; v.Height = 34; v.TextAlign = ContentAlignment.MiddleLeft;
+            t.ValueChanged += delegate { v.Text = t.Value + unit; set(t.Value); Changed(); };
+            p.Controls.Add(t); p.Controls.Add(v);
+            return p;
+        }
+        Control Combo(string[] items, int sel, Action<int> set)
+        {
+            ComboBox c = new ComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.Width = 300;
+            c.Items.AddRange(items); c.SelectedIndex = Math.Max(0, sel);
+            c.SelectedIndexChanged += delegate { if (c.SelectedIndex >= 0) { set(c.SelectedIndex); Changed(); } };
+            return c;
+        }
+        Button Btn(string t, EventHandler click)
+        {
+            Button b = new Button(); b.Text = t; b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0; b.AutoSize = true;
+            b.Padding = new Padding(10, 4, 10, 4); b.BackColor = Color.FromArgb(52, 54, 70); b.ForeColor = Color.White; b.Margin = new Padding(14, 4, 3, 4);
+            b.Click += click;
+            return b;
+        }
+    }
+
+    /// Small window that shows progress while a sound file is made.
+    class ProgressForm : Form
+    {
+        public readonly ProgressBar Bar = new ProgressBar();
+        public readonly Label Info = new Label();
+        public volatile bool Cancelled;
+
+        public ProgressForm(string title)
+        {
+            Text = title; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen; TopMost = true; ShowInTaskbar = true;
+            ClientSize = new Size(460, 150); Font = new Font("Segoe UI", 11f);
+            BackColor = Color.FromArgb(36, 37, 50); ForeColor = Color.White;
+            Info.SetBounds(16, 14, 428, 30); Info.Text = "Starting...";
+            Bar.SetBounds(16, 50, 428, 26); Bar.Maximum = 100;
+            Button c = new Button(); c.Text = "Cancel"; c.FlatStyle = FlatStyle.Flat; c.FlatAppearance.BorderSize = 0;
+            c.BackColor = Color.FromArgb(150, 44, 44); c.ForeColor = Color.White; c.SetBounds(324, 92, 120, 40);
+            c.Click += delegate { Cancelled = true; Info.Text = "Stopping..."; };
+            Controls.Add(Info); Controls.Add(Bar); Controls.Add(c);
+        }
+        protected override void OnFormClosing(FormClosingEventArgs e) { Cancelled = true; base.OnFormClosing(e); }
+    }
+
+    /// Shows the text being read in big letters, with the word and sentence being read highlighted.
+    class ReaderView : Control
+    {
+        string content = "";
+        public int WordStart = -1, WordEnd = -1, SentStart = -1, SentEnd = -1;
+        public Color Back = Color.FromArgb(251, 246, 233), Fore = Color.FromArgb(27, 27, 27),
+                     WordBack = Color.FromArgb(249, 200, 70), WordFore = Color.Black, SentBack = Color.FromArgb(255, 240, 179);
+        public bool ShowWord = true, ShowSentence = true;
+        public event Action<int> WordClicked;
+        Font font = new Font("Segoe UI", 22f);
+        class Tok { public int Start, End; public string S; public float X, W; public int Line; }
+        readonly List<Tok> toks = new List<Tok>();
+        readonly List<float> lineTop = new List<float>();
+        readonly List<int> lineFirst = new List<int>();
+        readonly Dictionary<string, float> widths = new Dictionary<string, float>();
+        float lineH = 30, spaceW = 6, margin = 24;
+        int contentH;
+        readonly VScrollBar bar = new VScrollBar();
+        DateTime userScrolled = DateTime.MinValue;
+        bool needLayout = true;
+
+        public ReaderView()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+            bar.Dock = DockStyle.Right;
+            bar.Scroll += delegate { userScrolled = DateTime.Now; Invalidate(); };
+            Controls.Add(bar);
+            Cursor = Cursors.Hand;
+        }
+
+        public string Content { get { return content; } set { content = value ?? ""; WordStart = WordEnd = SentStart = SentEnd = -1; bar.Value = 0; needLayout = true; Invalidate(); } }
+
+        public void SetFont(string family, float size)
+        {
+            try { font = new Font(family, size); } catch { font = new Font("Segoe UI", size); }
+            widths.Clear(); needLayout = true; Invalidate();
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); needLayout = true; }
+
+        float Measure(string w)
+        {
+            float f;
+            if (widths.TryGetValue(w, out f)) return f;
+            f = TextRenderer.MeasureText(w, font, Size.Empty, TextFormatFlags.NoPadding).Width;
+            widths[w] = f;
+            return f;
+        }
+
+        void DoLayout()
+        {
+            needLayout = false;
+            toks.Clear(); lineTop.Clear(); lineFirst.Clear();
+            spaceW = Math.Max(3, Measure("a a") - Measure("aa"));
+            lineH = font.Height * 1.5f;
+            margin = Math.Max(16, font.Height * 0.8f);
+            float maxW = Math.Max(50, ClientSize.Width - bar.Width - margin * 2);
+            float x = 0, y = margin;
+            int line = 0;
+            lineTop.Add(y); lineFirst.Add(0);
+            int i = 0, n = content.Length;
+            bool lineHasWords = false;
+            while (i < n)
+            {
+                if (char.IsWhiteSpace(content[i]))
+                {
+                    if (content[i] == '\n' && lineHasWords)
+                    {
+                        y += lineH * 1.5f; x = 0; line++; lineTop.Add(y); lineFirst.Add(toks.Count); lineHasWords = false;
+                    }
+                    i++; continue;
+                }
+                int j = i;
+                while (j < n && !char.IsWhiteSpace(content[j])) j++;
+                string w = content.Substring(i, j - i);
+                float ww = Measure(w);
+                if (lineHasWords && x + ww > maxW)
+                {
+                    y += lineH; x = 0; line++; lineTop.Add(y); lineFirst.Add(toks.Count);
+                }
+                Tok t = new Tok(); t.Start = i; t.End = j; t.S = w; t.X = margin + x; t.W = ww; t.Line = line;
+                toks.Add(t);
+                x += ww + spaceW; lineHasWords = true;
+                i = j;
+            }
+            contentH = (int)(y + lineH + margin);
+            bar.Minimum = 0;
+            bar.Maximum = Math.Max(0, contentH);
+            bar.LargeChange = Math.Max(1, ClientSize.Height);
+            bar.SmallChange = (int)lineH;
+            if (bar.Value > Math.Max(0, bar.Maximum - bar.LargeChange)) bar.Value = Math.Max(0, bar.Maximum - bar.LargeChange);
+        }
+
+        int Scroll { get { return bar.Value; } set { bar.Value = Math.Max(0, Math.Min(Math.Max(0, bar.Maximum - bar.LargeChange + 1), value)); } }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            Scroll = Scroll - (int)(e.Delta / 120.0 * lineH * 3);
+            userScrolled = DateTime.Now;
+            Invalidate();
+        }
+
+        /// Highlights a word and sentence, and scrolls so the word can be seen.
+        public void SetHighlight(int ws, int we, int ss, int se)
+        {
+            if (ws == WordStart && we == WordEnd && ss == SentStart && se == SentEnd) return;
+            WordStart = ws; WordEnd = we; SentStart = ss; SentEnd = se;
+            if (needLayout) DoLayout();
+            int at = ws >= 0 ? ws : ss;
+            if (at >= 0 && (DateTime.Now - userScrolled).TotalSeconds > 4)
+            {
+                for (int i = 0; i < toks.Count; i++)
+                    if (toks[i].End > at)
+                    {
+                        float top = lineTop[toks[i].Line];
+                        if (top < Scroll + lineH * 0.5f || top > Scroll + ClientSize.Height - lineH * 2.2f)
+                            Scroll = (int)(top - ClientSize.Height / 3f);
+                        break;
+                    }
+            }
+            Invalidate();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || WordClicked == null) return;
+            float y = e.Y + Scroll;
+            foreach (Tok t in toks)
+            {
+                float top = lineTop[t.Line];
+                if (y >= top && y < top + lineH && e.X >= t.X - spaceW / 2 && e.X < t.X + t.W + spaceW / 2) { WordClicked(t.Start); return; }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (needLayout) DoLayout();
+            Graphics g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(Back);
+            int sc = Scroll;
+            int textTop = (int)((lineH - font.Height) / 2);
+            using (SolidBrush sentB = new SolidBrush(SentBack))
+            using (SolidBrush wordB = new SolidBrush(WordBack))
+            {
+                for (int li = 0; li < lineTop.Count; li++)
+                {
+                    float y = lineTop[li] - sc;
+                    if (y + lineH < 0) continue;
+                    if (y > ClientSize.Height) break;
+                    int first = lineFirst[li], last = li + 1 < lineFirst.Count ? lineFirst[li + 1] : toks.Count;
+                    for (int k = first; k < last; k++)
+                    {
+                        Tok t = toks[k];
+                        bool inSent = ShowSentence && SentStart >= 0 && t.Start >= SentStart && t.End <= SentEnd;
+                        bool inWord = ShowWord && WordStart >= 0 && t.Start < WordEnd && t.End > WordStart;
+                        if (inSent)
+                        {
+                            bool nextIn = k + 1 < last && toks[k + 1].End <= SentEnd;
+                            g.FillRectangle(sentB, t.X - 3, y + 2, t.W + (nextIn ? spaceW : 0) + 6, lineH - 4);
+                        }
+                        if (inWord)
+                            using (System.Drawing.Drawing2D.GraphicsPath gp = FlatButton.Rounded(new RectangleF(t.X - 5, y + 1, t.W + 10, lineH - 2), lineH * 0.2f))
+                                g.FillPath(wordB, gp);
+                        TextRenderer.DrawText(g, t.S, font, new Point((int)t.X, (int)y + textTop), inWord ? WordFore : Fore, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    }
+                }
+            }
+            if (content.Length == 0)
+                TextRenderer.DrawText(g, "Highlight some text and press Read. It will show up here, and you can follow the words as they are read.",
+                    font, new Rectangle(24, 24, Math.Max(10, ClientSize.Width - bar.Width - 48), ClientSize.Height - 48), Fore, TextFormatFlags.WordBreak);
+        }
+    }
+
+    /// The reading window: the text with the current word highlighted, plus back / play / forward / repeat.
+    class ReaderForm : Form
+    {
+        public readonly ReaderView View = new ReaderView();
+        public readonly FlatButton BtnBack, BtnPlay, BtnFwd, BtnRepeat, BtnSmaller, BtnBigger, BtnTheme, BtnSave;
+        public Action OnBack, OnPlay, OnForward, OnRepeat, OnSave, OnSettingsChanged;
+        readonly Settings settings;
+        static readonly string[] Themes = { "cream", "yellow", "white", "blue", "dark" };
+
+        public ReaderForm(Settings settings)
+        {
+            this.settings = settings;
+            Text = "ReadBar - follow along";
+            FormBorderStyle = FormBorderStyle.SizableToolWindow;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            MinimumSize = new Size(360, 220);
+            Size = new Size(settings.ReaderW, settings.ReaderH);
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            Point p = settings.ReaderX > -30000 && settings.ReaderX != -1 ? new Point(settings.ReaderX, settings.ReaderY) : new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + wa.Height / 4);
+            bool visible = false;
+            foreach (Screen sc in Screen.AllScreens) if (sc.WorkingArea.IntersectsWith(new Rectangle(p, Size))) visible = true;
+            Location = visible ? p : new Point(wa.Left + 80, wa.Top + 120);
+            BackColor = Color.FromArgb(30, 31, 42);
+
+            FlowLayoutPanel tb = new FlowLayoutPanel();
+            tb.Dock = DockStyle.Top; tb.Height = 48; tb.Padding = new Padding(4); tb.BackColor = Color.FromArgb(30, 31, 42); tb.WrapContents = false;
+            ToolTip tips = new ToolTip(); tips.ShowAlways = true;
+            BtnBack = Btn(tb, tips, "", Glyph.Back, 44, "Back one sentence", delegate { if (OnBack != null) OnBack(); });
+            BtnPlay = Btn(tb, tips, "", Glyph.Play, 52, "Pause / continue", delegate { if (OnPlay != null) OnPlay(); });
+            BtnFwd = Btn(tb, tips, "", Glyph.Forward, 44, "Forward one sentence", delegate { if (OnForward != null) OnForward(); });
+            BtnRepeat = Btn(tb, tips, "", Glyph.Update, 44, "Read this sentence again", delegate { if (OnRepeat != null) OnRepeat(); });
+            BtnRepeat.GlyphColor = Color.FromArgb(220, 220, 230);
+            Spacer(tb, 16);
+            BtnSmaller = Btn(tb, tips, "A−", Glyph.None, 44, "Smaller text", delegate { ChangeSize(-2); });
+            BtnBigger = Btn(tb, tips, "A+", Glyph.None, 44, "Bigger text", delegate { ChangeSize(2); });
+            BtnTheme = Btn(tb, tips, "◐", Glyph.None, 44, "Change colours", delegate { NextTheme(); });
+            Spacer(tb, 16);
+            BtnSave = Btn(tb, tips, "Save sound", Glyph.None, 110, "Save this text as a sound file", delegate { if (OnSave != null) OnSave(); });
+
+            View.Dock = DockStyle.Fill;
+            Controls.Add(View);
+            Controls.Add(tb);
+            ApplyLook();
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x08000000 /*WS_EX_NOACTIVATE: never steals focus from your document*/ | 0x8 /*TOPMOST*/;
+                return cp;
+            }
+        }
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; }   // WM_MOUSEACTIVATE -> MA_NOACTIVATE
+            base.WndProc(ref m);
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }   // just hide; it comes back next time you read
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); RememberPlace(); }
+        protected override void OnMove(EventArgs e) { base.OnMove(e); if (Visible) RememberPlace(); }
+
+        void RememberPlace()
+        {
+            if (WindowState != FormWindowState.Normal) return;
+            settings.ReaderX = Left; settings.ReaderY = Top; settings.ReaderW = Width; settings.ReaderH = Height;
+        }
+
+        static FlatButton Btn(FlowLayoutPanel tb, ToolTip tips, string text, Glyph g, int w, string tip, EventHandler click)
+        {
+            FlatButton b = new FlatButton();
+            b.Text = text; b.Glyph = g; b.Size = new Size(w, 38); b.Margin = new Padding(3, 1, 3, 1);
+            b.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
+            b.Click += click;
+            tips.SetToolTip(b, tip);
+            tb.Controls.Add(b);
+            return b;
+        }
+        static void Spacer(FlowLayoutPanel tb, int w) { Panel p = new Panel(); p.Size = new Size(w, 10); p.Margin = Padding.Empty; tb.Controls.Add(p); }
+
+        void ChangeSize(int d)
+        {
+            settings.ReaderFontSize = Math.Max(12, Math.Min(60, settings.ReaderFontSize + d));
+            ApplyLook();
+            if (OnSettingsChanged != null) OnSettingsChanged();
+        }
+
+        void NextTheme()
+        {
+            int i = Array.IndexOf(Themes, settings.ReaderTheme);
+            settings.ReaderTheme = Themes[(i + 1 + Themes.Length) % Themes.Length];
+            ApplyLook();
+            if (OnSettingsChanged != null) OnSettingsChanged();
+        }
+
+        /// Text size, font and colours from the settings.
+        public void ApplyLook()
+        {
+            View.SetFont(settings.ReaderFont, settings.ReaderFontSize);
+            View.ShowWord = settings.HighlightWord; View.ShowSentence = settings.HighlightSentence;
+            switch (settings.ReaderTheme)
+            {
+                case "yellow": Look(0xFFF8C6, 0x111111, 0xFFE38A, 0x2B7DE9, 0xFFFFFF); break;
+                case "white": Look(0xFFFFFF, 0x111111, 0xE3EEFF, 0x2B7DE9, 0xFFFFFF); break;
+                case "blue": Look(0xE8F0FA, 0x102030, 0xFFF5C2, 0xF9C846, 0x000000); break;
+                case "dark": Look(0x1E1F2A, 0xECECEC, 0x2E3550, 0x2B7DE9, 0xFFFFFF); break;
+                default: Look(0xFBF6E9, 0x1B1B1B, 0xFFF0B3, 0xF9C846, 0x000000); break;   // cream
+            }
+            View.Invalidate();
+        }
+
+        void Look(int back, int fore, int sent, int word, int wordFore)
+        {
+            View.Back = Color.FromArgb(back | unchecked((int)0xFF000000)); View.Fore = Color.FromArgb(fore | unchecked((int)0xFF000000));
+            View.SentBack = Color.FromArgb(sent | unchecked((int)0xFF000000)); View.WordBack = Color.FromArgb(word | unchecked((int)0xFF000000));
+            View.WordFore = Color.FromArgb(wordFore | unchecked((int)0xFF000000));
+        }
+    }
+
+    enum Glyph { None, Play, Pause, Stop, Picture, Update, Back, Forward }
 
     /// Custom-drawn button: big clear icons, never takes keyboard focus.
     class FlatButton : Control
@@ -2190,6 +3290,20 @@ namespace ReadBar
                 float w = size * 0.72f;
                 using (SolidBrush b = new SolidBrush(Color.FromArgb(226, 35, 26)))
                 using (System.Drawing.Drawing2D.GraphicsPath p1 = Rounded(new RectangleF(cx - w / 2, cy - w / 2, w, w), w * 0.12f)) g.FillPath(b, p1);
+            }
+            else if (Glyph == Glyph.Back || Glyph == Glyph.Forward)
+            {
+                // |◀  and  ▶|  : one sentence back / forward
+                float h = size * 0.7f, w = size * 0.55f, bw = Math.Max(2f, size * 0.12f);
+                float dir = Glyph == Glyph.Back ? -1 : 1;
+                PointF tip = new PointF(cx + dir * w * 0.45f, cy);
+                PointF[] tri = { new PointF(cx - dir * w * 0.45f, cy - h / 2), new PointF(cx - dir * w * 0.45f, cy + h / 2), tip };
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(225, 225, 235)))
+                {
+                    g.FillPolygon(b, tri);
+                    float bx = Glyph == Glyph.Back ? cx - w * 0.45f - bw * 1.6f : cx + w * 0.45f + bw * 0.6f;
+                    g.FillRectangle(b, bx, cy - h / 2, bw, h);
+                }
             }
             else if (Glyph == Glyph.Update)
             {
@@ -2352,14 +3466,26 @@ namespace ReadBar
 
         readonly Settings settings;
         readonly Speech speech;
-        readonly float S;
+        float S;
         int appBarMsg;
         bool appBarRegistered, docking;
         volatile int wpm;
 
         FlowLayoutPanel flow;
         Label grip, lblWpm;
-        FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnAuto, btnUpd, btnMenu;
+        FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnAuto, btnUpd, btnMenu, btnBack, btnFwd;
+        ReaderForm reader;
+        Session readerSession;
+        System.Windows.Forms.Timer readerTimer, clipTimer;
+        int lastChunk;
+        readonly TypingBuffer typing = new TypingBuffer();
+        IntPtr typingWindow;
+        DateTime ignoreClipUntil = DateTime.MinValue;
+        int lastTypingMode = 2;
+        float dpiScale = 1;
+        [DllImport("user32.dll")] static extern bool AddClipboardFormatListener(IntPtr h);
+        [DllImport("user32.dll")] static extern bool RemoveClipboardFormatListener(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         Label lblVer;
         readonly List<string> failedKeys = new List<string>();
         bool hiddenByUser;
@@ -2380,7 +3506,8 @@ namespace ReadBar
         {
             settings = Settings.Load();
             wpm = settings.Wpm;
-            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) S = g.DpiX / 96f;
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) dpiScale = g.DpiX / 96f;
+            S = dpiScale * settings.BarSize / 100f;
 
             Text = "ReadBar";
             FormBorderStyle = FormBorderStyle.None;
@@ -2396,6 +3523,8 @@ namespace ReadBar
             speech.GetWpm = delegate { return wpm; };
             speech.GetTune = delegate (string id) { lock (settings) return settings.TuneFor(id); };
             speech.GetPauseMs = delegate { return settings.PauseMs; };
+            Lexicon.Load();
+            speech.ApplyLexicon = delegate (string t, string lang) { return settings.UseLexicon ? Lexicon.Apply(t, lang) : t; };
             speech.OnError = delegate (string msg) { try { BeginInvoke((Action)delegate { Flash("Error"); MessageBox.Show(this, "Could not read the text:\n\n" + msg, "ReadBar", MessageBoxButtons.OK, MessageBoxIcon.Warning); }); } catch { } };
             speech.Player.Volume = settings.Volume;
 
@@ -2405,6 +3534,10 @@ namespace ReadBar
             tick.Tick += delegate { UpdateState(); };
             tick.Start();
             StartUpdateTimer();
+            readerTimer = new System.Windows.Forms.Timer();
+            readerTimer.Interval = 50;
+            readerTimer.Tick += delegate { ReaderTick(); };
+            readerTimer.Start();
         }
 
         protected override CreateParams CreateParams
@@ -2425,6 +3558,7 @@ namespace ReadBar
             FlatButton b = new FlatButton();
             b.Text = text;
             b.Font = new Font("Segoe UI", fontSize, FontStyle.Bold);
+            b.Tag = fontSize;
             if (click != null) b.Click += click;
             tips.SetToolTip(b, tip);
             flow.Controls.Add(b);
@@ -2445,7 +3579,7 @@ namespace ReadBar
             grip = new Label();
             grip.TextAlign = ContentAlignment.MiddleCenter;
             grip.ForeColor = Color.FromArgb(150, 150, 170);
-            grip.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
+            grip.Font = new Font("Segoe UI", 11f, FontStyle.Bold); grip.Tag = 11f;
             grip.Cursor = Cursors.SizeAll;
             grip.MouseDown += GripDown;
             grip.MouseMove += GripMove;
@@ -2454,6 +3588,10 @@ namespace ReadBar
             flow.Controls.Add(grip);
 
             // the big read button (turns into pause while reading)
+            btnBack = MakeButton("", 10f, delegate { GoBack(); }, "Back one sentence");
+            btnBack.Glyph = Glyph.Back;
+            btnFwd = MakeButton("", 10f, delegate { GoForward(); }, "Forward one sentence");
+            btnFwd.Glyph = Glyph.Forward;
             btnPlay = MakeButton("", 10f, delegate { PlayPressed(); }, "Read the highlighted text (F2)\nWhile reading: pause / continue (F3)");
             btnPlay.Glyph = Glyph.Play;
             btnStop = MakeButton("", 10f, delegate { speech.Stop(); UpdateState(); }, "Stop reading (F4)");
@@ -2472,7 +3610,7 @@ namespace ReadBar
             lblWpm = new Label();
             lblWpm.ForeColor = Color.White;
             lblWpm.TextAlign = ContentAlignment.MiddleCenter;
-            lblWpm.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
+            lblWpm.Font = new Font("Segoe UI", 11f, FontStyle.Bold); lblWpm.Tag = 11f;
             tips.SetToolTip(lblWpm, "Reading speed in words per minute (80 - 1000)");
             lblWpm.MouseWheel += delegate (object s, MouseEventArgs e) { ChangeWpm(e.Delta > 0 ? 10 : -10); };
             flow.Controls.Add(lblWpm);
@@ -2486,12 +3624,12 @@ namespace ReadBar
             lblVer = new Label();
             lblVer.Text = "v" + App.Version;
             lblVer.ForeColor = Color.FromArgb(140, 142, 160);
-            lblVer.Font = new Font("Segoe UI", 8f);
+            lblVer.Font = new Font("Segoe UI", 8f); lblVer.Tag = 8f;
             lblVer.TextAlign = ContentAlignment.MiddleCenter;
             tips.SetToolTip(lblVer, "ReadBar version " + App.Version);
             lblVer.MouseUp += delegate (object s2, MouseEventArgs e2) { ShowMenu(); };
             flow.Controls.Add(lblVer);
-            btnMenu.Font = new Font("Segoe UI Symbol", 13f, FontStyle.Regular);
+            btnMenu.Font = new Font("Segoe UI Symbol", 13f, FontStyle.Regular); btnMenu.Tag = 13f;
 
             MouseUp += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowMenu(); };
             flow.MouseUp += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowMenu(); };
@@ -2508,13 +3646,19 @@ namespace ReadBar
             flow.SuspendLayout();
             flow.FlowDirection = vert ? FlowDirection.TopDown : FlowDirection.LeftToRight;
             int m = Px(3);
-            foreach (Control c in flow.Controls) c.Margin = new Padding(m);
+            foreach (Control c in flow.Controls)
+            {
+                c.Margin = new Padding(m);
+                if (c.Tag is float) c.Font = new Font(c.Font.FontFamily, (float)c.Tag * settings.BarSize / 100f, c.Font.Style);
+            }
             slider.Vertical = vert;
+            btnBack.Visible = btnFwd.Visible = settings.NavButtons;
             if (vert)
             {
                 int W = Px(62);
                 grip.Size = new Size(W, Px(20)); grip.Text = "⋮⋮⋮";
                 btnPlay.Size = new Size(W, Px(62));
+                btnBack.Size = new Size(W, Px(34)); btnFwd.Size = new Size(W, Px(34));
                 btnStop.Size = new Size(W, Px(40));
                 btnPic.Size = new Size(W, Px(44));
                 slider.Size = new Size(W, Px(230));
@@ -2531,6 +3675,7 @@ namespace ReadBar
                 int H = Px(44);
                 grip.Size = new Size(Px(18), H); grip.Text = "⋮";
                 btnPlay.Size = new Size(Px(56), H);
+                btnBack.Size = new Size(Px(36), H); btnFwd.Size = new Size(Px(36), H);
                 btnStop.Size = new Size(Px(40), H);
                 btnPic.Size = new Size(Px(44), H);
                 slider.Size = new Size(Px(240), H);
@@ -2542,7 +3687,7 @@ namespace ReadBar
                 btnUpd.Size = new Size(Px(40), H);
                 lblVer.Size = new Size(Px(46), H);
             }
-            Control[] order = { grip, btnPlay, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnUpd, btnMenu, lblVer };
+            Control[] order = { grip, btnBack, btnPlay, btnFwd, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnUpd, btnMenu, lblVer };
             for (int i = 0; i < order.Length; i++) flow.Controls.SetChildIndex(order[i], i);
             UpdateWpmLabel();
             UpdateState();
@@ -2554,6 +3699,7 @@ namespace ReadBar
             int a = 0, b = 0;
             foreach (Control c in flow.Controls)
             {
+                if ((c == btnBack || c == btnFwd) && !settings.NavButtons) continue;
                 if (vertical) { a += c.Height + c.Margin.Vertical; b = Math.Max(b, c.Width + c.Margin.Horizontal); }
                 else { a += c.Width + c.Margin.Horizontal; b = Math.Max(b, c.Height + c.Margin.Vertical); }
             }
@@ -2701,7 +3847,7 @@ namespace ReadBar
         {
             base.OnHandleCreated(e);
             appBarMsg = Native.RegisterWindowMessage("ReadBarAppBarMessage");
-            if (settings != null) RegisterAllKeys();
+            if (settings != null) { RegisterAllKeys(); BeginInvoke((Action)delegate { ApplyTyping(); ApplyCopyRead(); }); }
         }
 
         protected override void OnLoad(EventArgs e)
@@ -2725,6 +3871,7 @@ namespace ReadBar
         {
             if (m.Msg == WM_MOUSEACTIVATE) { m.Result = (IntPtr)3; return; } // MA_NOACTIVATE: never steal focus
             if (m.Msg == WM_HOTKEY) { OnHotkeyId(m.WParam.ToInt32()); return; }
+            if (m.Msg == 0x031D) { OnClipboardChanged(); return; }   // WM_CLIPBOARDUPDATE
             if (appBarMsg != 0 && m.Msg == appBarMsg)
             {
                 int code = m.WParam.ToInt32();
@@ -2754,6 +3901,8 @@ namespace ReadBar
         {
             speech.Stop();
             speech.StopHelpers();
+            TypingHook.Stop();
+            try { RemoveClipboardFormatListener(Handle); } catch { }
             RemoveAppBar();
             UnregisterAllKeys();
             settings.Wpm = wpm;
@@ -2814,6 +3963,18 @@ namespace ReadBar
                 case "slower": ChangeWpm(-20); break;
                 case "lang": SetLang(settings.Lang == "da" ? "en" : settings.Lang == "en" ? "auto" : "da"); break;
                 case "hide": ToggleHidden(); break;
+                case "back": GoBack(); break;
+                case "forward": GoForward(); break;
+                case "repeat": RepeatSentence(); break;
+                case "save": SaveSound(false); break;
+                case "reader":
+                    settings.ShowReader = !settings.ShowReader;
+                    if (settings.ShowReader) ShowReaderFor(speech.Current ?? readerSession); else if (reader != null) reader.Hide();
+                    settings.Save(); Flash(settings.ShowReader ? "Window: on" : "Window: off", 2); break;
+                case "typing": ToggleTyping(); break;
+                case "copyread":
+                    settings.ReadOnCopy = !settings.ReadOnCopy; ApplyFeatures();
+                    Flash(settings.ReadOnCopy ? "Copy: on" : "Copy: off", 2); break;
             }
         }
 
@@ -2923,10 +4084,305 @@ namespace ReadBar
             if (settings.Lang == "auto")
             {
                 VoiceInfo d = speech.VoiceFor("da", settings.VoiceDa), e = speech.VoiceFor("en", settings.VoiceEn);
-                if (d != null && e != null && LangDetect.Available) { speech.Start(text, d.Id, e.Id); return; }
+                if (d != null && e != null && LangDetect.Available) { speech.Start(text, d.Id, e.Id); ShowReaderFor(speech.Current); return; }
                 if (!LangDetect.Available) Log.Write("AUTO: lang\\lang.tsv is missing, reading in one language.");
             }
             speech.Start(text, v.Id);
+            ShowReaderFor(speech.Current);
+        }
+
+        /// Voices for quick speech (typing): (voice, English voice for AUTO or null).
+        bool EchoVoices(out string vid, out string enId)
+        {
+            vid = null; enId = null;
+            VoiceInfo v = CurrentVoice();
+            if (v == null) return false;
+            vid = v.Id;
+            if (settings.Lang == "auto")
+            {
+                VoiceInfo d = speech.VoiceFor("da", settings.VoiceDa), e = speech.VoiceFor("en", settings.VoiceEn);
+                if (d != null && e != null && LangDetect.Available) { vid = d.Id; enId = e.Id; }
+            }
+            return true;
+        }
+
+        // ---------------- reading window (follow along)
+        void ShowReaderFor(Session s)
+        {
+            if (s == null || !settings.ShowReader) return;
+            if (reader == null)
+            {
+                reader = new ReaderForm(settings);
+                reader.OnBack = GoBack; reader.OnForward = GoForward; reader.OnRepeat = RepeatSentence;
+                reader.OnPlay = delegate
+                {
+                    if (speech.Busy) TogglePause();
+                    else if (readerSession != null) { speech.Current = readerSession; speech.StartAt(readerSession, Math.Min(lastChunk, readerSession.Chunks.Count - 1), -1); }
+                };
+                reader.OnSave = delegate { SaveSound(true); };
+                reader.OnSettingsChanged = delegate { settings.Save(); };
+                reader.View.WordClicked += ReadFrom;
+            }
+            if (readerSession != s) { readerSession = s; reader.View.Content = s.Text; }
+            if (!reader.Visible) reader.Show();
+        }
+
+        void ReaderTick()
+        {
+            int w;
+            PieceInfo p = speech.Playing(out w);
+            if (p != null && p.S == speech.Current) lastChunk = p.Chunk;
+            if (reader == null || !reader.Visible) return;
+            bool busy = speech.Busy, paused = speech.Player.Paused;
+            reader.BtnPlay.SetGlyph(busy && !paused ? Glyph.Pause : Glyph.Play);
+            if (p == null || p.S != readerSession) return;
+            ReadChunk c = p.S.Chunks[p.Chunk];
+            int ws = -1, we = -1;
+            if (w >= 0 && w < p.WordStart.Length && busy) { ws = p.WordStart[w]; we = p.WordEnd[w]; }
+            reader.View.SetHighlight(ws, we, c.Start, c.End);
+        }
+
+        /// Click a word in the reading window: read from there.
+        void ReadFrom(int charIndex)
+        {
+            Session s = readerSession;
+            if (s == null || s.Chunks.Count == 0) return;
+            int ci = s.ChunkAt(charIndex);
+            speech.Current = s;
+            speech.StartAt(s, ci, charIndex);
+            UpdateState();
+        }
+
+        // ---------------- back / forward / repeat
+        int PlayingChunk(out bool farIn)
+        {
+            farIn = false;
+            int w;
+            PieceInfo p = speech.Playing(out w);
+            if (p != null && p.S == speech.Current && speech.Busy) { farIn = w >= 2; return p.Chunk; }
+            return lastChunk;
+        }
+
+        void GoBack()
+        {
+            Session s = speech.Current;
+            if (s == null) { Flash("Nothing read yet"); return; }
+            bool far; int ci = PlayingChunk(out far);
+            int target = far ? ci : ci - 1;            // like a music player: first press = start of this sentence
+            target = Math.Max(0, Math.Min(s.Chunks.Count - 1, target));
+            lastChunk = target;
+            speech.StartAt(s, target, -1);
+            ShowReaderFor(s);
+            UpdateState();
+        }
+
+        void GoForward()
+        {
+            Session s = speech.Current;
+            if (s == null) { Flash("Nothing read yet"); return; }
+            bool far; int ci = PlayingChunk(out far);
+            int target = ci + 1;
+            if (target >= s.Chunks.Count) { speech.Stop(); Flash("The end"); return; }
+            lastChunk = target;
+            speech.StartAt(s, target, -1);
+            ShowReaderFor(s);
+            UpdateState();
+        }
+
+        void RepeatSentence()
+        {
+            Session s = speech.Current;
+            if (s == null) { Flash("Nothing read yet"); return; }
+            bool far; int ci = PlayingChunk(out far);
+            ci = Math.Max(0, Math.Min(s.Chunks.Count - 1, ci));
+            speech.StartAt(s, ci, -1);
+            ShowReaderFor(s);
+            UpdateState();
+        }
+
+        // ---------------- read while typing
+        void ApplyTyping()
+        {
+            typing.Mode = settings.TypingMode;
+            typing.Reset();
+            if (settings.TypingMode > 0) { TypingHook.KeyDown = OnTypedKey; TypingHook.Start(this); }
+            else TypingHook.Stop();
+        }
+
+        void OnTypedKey(uint vk, uint scan, int mods)
+        {
+            if (settings.TypingMode == 0) return;
+            IntPtr fg = GetForegroundWindow();
+            if (fg != typingWindow) { typingWindow = fg; typing.Reset(); }   // another window: start fresh
+            if ((vk >= 0x10 && vk <= 0x12) || (vk >= 0xA0 && vk <= 0xA5) || vk == 0x5B || vk == 0x5C || vk == 0x14) return;   // modifier keys alone
+            bool ctrl = (mods & TypingHook.MCtrl) != 0, alt = (mods & TypingHook.MAlt) != 0;
+            if ((mods & TypingHook.MWin) != 0) return;                         // Windows key shortcuts
+            if (ctrl != alt) { typing.Reset(); return; }                       // Ctrl+V, Alt+Tab ... (Ctrl+Alt = AltGr is typing)
+            string lang = settings.Lang == "en" ? "en" : "da";
+            string say = null;
+            if (vk == 0x08) { typing.Backspace(); return; }
+            if (vk == 0x0D) say = typing.Enter();
+            else if (vk == 0x09) say = typing.Char(' ', lang);
+            else if ((vk >= 0x21 && vk <= 0x28) || vk == 0x2E || vk == 0x1B) { typing.Reset(); return; }   // arrows, Home, End, Delete, Esc
+            else
+            {
+                bool skip;
+                string ch = TypingHook.CharFor(vk, scan, mods, out skip);
+                if (skip) { typing.Reset(); return; }
+                if (string.IsNullOrEmpty(ch)) return;
+                foreach (char c in ch) { string r = typing.Char(c, lang); if (r != null) say = r; }
+            }
+            if (say == null) return;
+            string vid, enId;
+            if (!EchoVoices(out vid, out enId)) return;
+            speech.Say(say, vid, enId);
+        }
+
+        // ---------------- read when copying
+        void ApplyCopyRead()
+        {
+            try { RemoveClipboardFormatListener(Handle); } catch { }
+            if (settings.ReadOnCopy) AddClipboardFormatListener(Handle);
+        }
+
+        void OnClipboardChanged()
+        {
+            if (!settings.ReadOnCopy || DateTime.Now < ignoreClipUntil || busyGrabbing) return;
+            IntPtr fg = GetForegroundWindow();
+            uint pid; GetWindowThreadProcessIdMain(fg, out pid);
+            if (pid == (uint)Process.GetCurrentProcess().Id) return;
+            if (clipTimer == null)
+            {
+                clipTimer = new System.Windows.Forms.Timer();
+                clipTimer.Interval = 250;   // some programs change the clipboard several times in a row
+                clipTimer.Tick += delegate
+                {
+                    clipTimer.Stop();
+                    string text = null;
+                    try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); } catch { }
+                    if (text == null || text.Trim().Length == 0) return;
+                    VoiceInfo v = CurrentVoice();
+                    if (v == null) return;
+                    StartReading(text, v);
+                    UpdateState();
+                };
+            }
+            clipTimer.Stop(); clipTimer.Start();
+        }
+        [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint GetWindowThreadProcessIdMain(IntPtr h, out uint pid);
+
+        // ---------------- save as a sound file
+        async void SaveSound(bool fromReader)
+        {
+            string text = null;
+            if (fromReader && readerSession != null) text = readerSession.Text;
+            else
+            {
+                if (busyGrabbing) return;
+                busyGrabbing = true;
+                try { text = await GetSelectedText(true); } finally { busyGrabbing = false; }
+                if ((text == null || text.Trim().Length == 0) && readerSession != null) text = readerSession.Text;
+            }
+            if (text == null || text.Trim().Length == 0) { Flash("No text"); return; }
+            string vid, enId;
+            if (!EchoVoices(out vid, out enId)) { NoVoice(); return; }
+
+            string folder = settings.AudioFolder;
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+            string[] words = text.Trim().Split(new char[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            string name = Regex.Replace(string.Join(" ", words, 0, Math.Min(6, words.Length)), @"[\\/:*?""<>|]", "");
+            if (name.Length > 60) name = name.Substring(0, 60);
+            string path;
+            using (SaveFileDialog d = new SaveFileDialog())
+            {
+                d.Title = "Save as a sound file";
+                d.Filter = "WAV sound file (*.wav)|*.wav";
+                d.InitialDirectory = folder;
+                d.FileName = (name.Length > 0 ? name : "ReadBar") + ".wav";
+                if (d.ShowDialog() != DialogResult.OK) return;
+                path = d.FileName;
+            }
+            settings.AudioFolder = Path.GetDirectoryName(path);
+            settings.Save();
+
+            ProgressForm pf = new ProgressForm("ReadBar - saving sound");
+            pf.Show();
+            speech.RenderToFile(text, vid, enId, path,
+                delegate (int done, int total)
+                {
+                    try { pf.BeginInvoke((Action)delegate { pf.Bar.Value = Math.Min(100, done * 100 / Math.Max(1, total)); pf.Info.Text = "Making the sound file... sentence " + done + " of " + total; }); } catch { }
+                },
+                delegate { return pf.Cancelled; },
+                delegate (Exception err)
+                {
+                    try
+                    {
+                        BeginInvoke((Action)delegate
+                        {
+                            bool cancelled = pf.Cancelled;
+                            pf.Cancelled = false;
+                            pf.Close();
+                            if (err != null) { Log.Write("Save sound: " + err); MessageBox.Show("Could not save the sound file:\n\n" + err.Message, "ReadBar", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                            if (cancelled) { Flash("Cancelled"); return; }
+                            Flash("Saved ✓", 3);
+                            if (MessageBox.Show("The sound file is saved:\n\n" + path + "\n\nOpen the folder?", "ReadBar", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                                try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch { }
+                        });
+                    }
+                    catch { }
+                });
+        }
+
+        static ToolStripMenuItem Toggle(string text, bool on, Action click)
+        {
+            ToolStripMenuItem it = new ToolStripMenuItem(text);
+            it.Checked = on;
+            it.Click += delegate { click(); };
+            return it;
+        }
+
+        // ---------------- features: switch on / off
+        void ApplyFeatures()
+        {
+            float newS = dpiScale * settings.BarSize / 100f;
+            bool relayout = Math.Abs(newS - S) > 0.001f || btnBack.Visible != settings.NavButtons;
+            S = newS;
+            if (relayout) DockTo(settings.Edge);
+            ApplyTyping();
+            ApplyCopyRead();
+            if (reader != null) { reader.ApplyLook(); if (!settings.ShowReader && reader.Visible) reader.Hide(); }
+            settings.Save();
+        }
+
+        void ShowFeatures()
+        {
+            using (FeaturesForm f = new FeaturesForm(settings, ApplyFeatures))
+            {
+                f.EditLexicon = ShowLexicon;
+                f.SaveSound = delegate { f.Hide(); SaveSound(false); };
+                f.ShowDialog();
+            }
+        }
+
+        void ShowLexicon()
+        {
+            using (PronunciationForm f = new PronunciationForm())
+            {
+                f.Test = delegate (string text, string lang)
+                {
+                    VoiceInfo v = lang == "en" ? speech.VoiceFor("en", settings.VoiceEn) : lang == "da" ? speech.VoiceFor("da", settings.VoiceDa) : CurrentVoice();
+                    if (v != null) speech.Say(text, v.Id, null);
+                };
+                f.ShowDialog();
+            }
+        }
+
+        void ToggleTyping()
+        {
+            if (settings.TypingMode > 0) { lastTypingMode = settings.TypingMode; settings.TypingMode = 0; }
+            else settings.TypingMode = lastTypingMode > 0 ? lastTypingMode : 2;
+            ApplyFeatures();
+            Flash(settings.TypingMode > 0 ? "Typing: on" : "Typing: off", 2);
         }
 
         async void ReadSelection(bool fromHotkey)
@@ -2961,6 +4417,7 @@ namespace ReadBar
             foreach (byte k in new byte[] { 0x10, 0x12, 0x5B, 0x5C })
                 if (IsKeyDown(k)) Native.keybd_event(k, 0, Native.KEYEVENTF_KEYUP, UIntPtr.Zero);
 
+            ignoreClipUntil = DateTime.Now.AddSeconds(3);   // our own Ctrl+C must not trigger "read when copying"
             DataObject backup = BackupClipboard();
             uint seq = Native.GetClipboardSequenceNumber();
 
@@ -2985,6 +4442,7 @@ namespace ReadBar
                     catch (ExternalException) { }
                 }
                 RestoreClipboard(backup);
+                ignoreClipUntil = DateTime.Now.AddSeconds(1);
             }
             return text;
         }
@@ -3183,6 +4641,51 @@ namespace ReadBar
             voicesItem.Font = new Font(menu.Font, FontStyle.Bold);
             voicesItem.Click += delegate { BeginInvoke((Action)ShowVoiceSettings); };
             menu.Items.Add(voicesItem);
+            ToolStripMenuItem featItem = new ToolStripMenuItem("Features...");
+            featItem.Font = new Font(menu.Font, FontStyle.Bold);
+            featItem.Click += delegate { BeginInvoke((Action)ShowFeatures); };
+            menu.Items.Add(featItem);
+            menu.Items.Add(new ToolStripSeparator());
+
+            // quick on / off, like CD-ORD
+            menu.Items.Add(Toggle("Reading window (follow along)" + KeyText("reader"), settings.ShowReader, delegate
+            {
+                settings.ShowReader = !settings.ShowReader;
+                if (settings.ShowReader) ShowReaderFor(speech.Current ?? readerSession); else if (reader != null) reader.Hide();
+                ApplyFeatures();
+            }));
+            menu.Items.Add(Toggle("Back and forward buttons", settings.NavButtons, delegate { settings.NavButtons = !settings.NavButtons; ApplyFeatures(); }));
+            ToolStripMenuItem typ = new ToolStripMenuItem("Read while typing" + KeyText("typing"));
+            typ.Checked = settings.TypingMode > 0;
+            string[] tmodes = { "Off", "Letters", "Words", "Sentences", "Words and sentences" };
+            for (int i = 0; i < tmodes.Length; i++)
+            {
+                int mode = i;
+                ToolStripMenuItem it = new ToolStripMenuItem(tmodes[i]);
+                it.Checked = settings.TypingMode == i;
+                it.Click += delegate { if (mode > 0) lastTypingMode = mode; settings.TypingMode = mode; ApplyFeatures(); };
+                typ.DropDownItems.Add(it);
+            }
+            menu.Items.Add(typ);
+            menu.Items.Add(Toggle("Read when I copy (Ctrl + C)" + KeyText("copyread"), settings.ReadOnCopy, delegate { settings.ReadOnCopy = !settings.ReadOnCopy; ApplyFeatures(); }));
+            menu.Items.Add(Toggle("Use my pronunciation list", settings.UseLexicon, delegate { settings.UseLexicon = !settings.UseLexicon; ApplyFeatures(); }));
+            ToolStripMenuItem lex = new ToolStripMenuItem("How words are said...");
+            lex.Click += delegate { BeginInvoke((Action)ShowLexicon); };
+            menu.Items.Add(lex);
+            ToolStripMenuItem sizeItem = new ToolStripMenuItem("Bar size");
+            int[] sizes = { 80, 100, 125, 150 }; string[] sizeNames = { "Small", "Normal", "Large", "Extra large" };
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                int sz = sizes[i];
+                ToolStripMenuItem it = new ToolStripMenuItem(sizeNames[i]);
+                it.Checked = settings.BarSize == sz;
+                it.Click += delegate { settings.BarSize = sz; ApplyFeatures(); };
+                sizeItem.DropDownItems.Add(it);
+            }
+            menu.Items.Add(sizeItem);
+            ToolStripMenuItem saveItem = new ToolStripMenuItem("Save highlighted text as a sound file..." + KeyText("save"));
+            saveItem.Click += delegate { BeginInvoke((Action)delegate { SaveSound(false); }); };
+            menu.Items.Add(saveItem);
             menu.Items.Add(new ToolStripSeparator());
 
             ToolStripMenuItem pos = new ToolStripMenuItem("Position");

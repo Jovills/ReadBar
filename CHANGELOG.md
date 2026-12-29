@@ -1,5 +1,15 @@
 # ReadBar versions
 
+## 2.0.0
+Every feature below can be switched on and off in **⚙ → Features...**, with quick ticks in the ⚙ menu, and most have a keyboard shortcut.
+- **Follow along:** a reading window shows the text in big letters and highlights the word being read and its sentence. It scrolls by itself. Click any word to read from there. Text size, font and five colour themes (cream, yellow, white, light blue, dark).
+- **Back / forward / repeat:** buttons on the bar and in the reading window jump one sentence back or forward. Repeat reads the sentence again (F6, like CD-ORD).
+- **Read while typing:** letters, words, sentences, or words and sentences are read as you type. Normal Windows password boxes are never read.
+- **Your pronunciation list:** teach ReadBar how to say names, abbreviations or words it gets wrong (for example "CS2" → "C S to"), for Danish, English or both.
+- **Save as a sound file:** turn highlighted text (or the text in the reading window) into a WAV file, with progress and cancel.
+- **Read when copying:** press Ctrl + C on any text and ReadBar reads it.
+- **Bar size:** small, normal, large or extra large.
+
 ## 1.10.0
 - Update button next to the gear: click it to check for updates right away. Blue = normal, yellow = checking/downloading, green = update ready (installs as soon as reading stops).
 
