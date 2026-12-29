@@ -1,5 +1,8 @@
 # ReadBar versions
 
+## 1.9.1
+- Fixed: Anne (and other CD-ORD voices) did not speak. Their engine writes debug text to the console, which mixed with the sound sent back to ReadBar. The helper now sends that text to nowhere, and ReadBar skips anything before the real reply.
+
 ## 1.9.0
 - The version number is shown on the bar, next to the gear, and at the top of the ⚙ menu.
 - After an automatic update the bar shows the new version for a few seconds.

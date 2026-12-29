@@ -24,8 +24,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ReadBar")]
 [assembly: AssemblyProduct("ReadBar")]
-[assembly: AssemblyVersion("1.9.0.0")]
-[assembly: AssemblyFileVersion("1.9.0.0")]
+[assembly: AssemblyVersion("1.9.1.0")]
+[assembly: AssemblyFileVersion("1.9.1.0")]
 [assembly: AssemblyInformationalVersion(ReadBar.App.Version)]
 
 namespace ReadBar
@@ -33,7 +33,7 @@ namespace ReadBar
     static class App
     {
         /// The version shown on the bar. tools/make_manifest.py copies it into update.txt.
-        public const string Version = "1.9.0";
+        public const string Version = "1.9.1";
     }
 
     // ------------------------------------------------------------------ Native
@@ -530,10 +530,32 @@ namespace ReadBar
             r = new BinaryReader(proc.StandardOutput.BaseStream, Encoding.UTF8);
         }
 
+        /// Skips any stray text a voice engine wrote, up to the start-of-reply marker.
+        void WaitForMarker()
+        {
+            byte[] want = { 0x52, 0x42, 0x56, 0x31, 0x0D, 0xF0, 0xAD, 0x0B };
+            byte[] win = new byte[8];
+            int got = 0;
+            for (long skipped = 0; ; skipped++)
+            {
+                if (skipped > 4000000) throw new IOException("No reply from the 32-bit voice helper.");
+                int b = r.BaseStream.ReadByte();
+                if (b < 0) throw new EndOfStreamException();
+                Array.Copy(win, 1, win, 0, 7); win[7] = (byte)b; got++;
+                if (got >= 8)
+                {
+                    bool ok = true;
+                    for (int i = 0; i < 8; i++) if (win[i] != want[i]) { ok = false; break; }
+                    if (ok) { if (skipped >= 8) Log.Write("32-bit voice helper: skipped " + (skipped - 7) + " bytes of engine messages."); return; }
+                }
+            }
+        }
+
         public List<string[]> ListVoices()
         {
             EnsureStarted();
             w.Write(2); w.Flush();
+            WaitForMarker();
             List<string[]> l = new List<string[]>();
             if (r.ReadInt32() != 0) return l;
             int n = r.ReadInt32();
@@ -549,6 +571,7 @@ namespace ReadBar
                 {
                     EnsureStarted();
                     w.Write(1); w.Write(voiceId); w.Write(rate); w.Write(text); w.Flush();
+                    WaitForMarker();
                     int status = r.ReadInt32();
                     if (status != 0) throw new InvalidOperationException(r.ReadString());
                     int n = r.ReadInt32();
