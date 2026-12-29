@@ -24,10 +24,18 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ReadBar")]
 [assembly: AssemblyProduct("ReadBar")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
+[assembly: AssemblyFileVersion("1.9.0.0")]
+[assembly: AssemblyInformationalVersion(ReadBar.App.Version)]
 
 namespace ReadBar
 {
+    static class App
+    {
+        /// The version shown on the bar. tools/make_manifest.py copies it into update.txt.
+        public const string Version = "1.9.0";
+    }
+
     // ------------------------------------------------------------------ Native
     static class Native
     {
@@ -2312,6 +2320,7 @@ namespace ReadBar
         FlowLayoutPanel flow;
         Label grip, lblWpm;
         FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnAuto, btnMenu;
+        Label lblVer;
         readonly List<string> failedKeys = new List<string>();
         bool hiddenByUser;
         SpeedSlider slider;
@@ -2432,6 +2441,14 @@ namespace ReadBar
             btnDa = MakeButton("DA", 11f, delegate { SetLang("da"); }, "Læs på dansk");
             btnAuto = MakeButton("AUTO", 9f, delegate { SetLang("auto"); }, "Automatic: Danish words in the Danish voice, English words in the English voice");
             btnMenu = MakeButton("⚙", 13f, delegate { ShowMenu(); }, "Settings: voices, position, keys, exit");
+            lblVer = new Label();
+            lblVer.Text = "v" + App.Version;
+            lblVer.ForeColor = Color.FromArgb(140, 142, 160);
+            lblVer.Font = new Font("Segoe UI", 8f);
+            lblVer.TextAlign = ContentAlignment.MiddleCenter;
+            tips.SetToolTip(lblVer, "ReadBar version " + App.Version);
+            lblVer.MouseUp += delegate (object s2, MouseEventArgs e2) { ShowMenu(); };
+            flow.Controls.Add(lblVer);
             btnMenu.Font = new Font("Segoe UI Symbol", 13f, FontStyle.Regular);
 
             MouseUp += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowMenu(); };
@@ -2464,6 +2481,7 @@ namespace ReadBar
                 btnDa.Size = new Size(W, Px(34));
                 btnAuto.Size = new Size(W, Px(34));
                 btnMenu.Size = new Size(W, Px(34));
+                lblVer.Size = new Size(W, Px(18));
             }
             else
             {
@@ -2478,8 +2496,9 @@ namespace ReadBar
                 btnDa.Size = new Size(Px(40), H);
                 btnAuto.Size = new Size(Px(54), H);
                 btnMenu.Size = new Size(Px(40), H);
+                lblVer.Size = new Size(Px(46), H);
             }
-            Control[] order = { grip, btnPlay, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnMenu };
+            Control[] order = { grip, btnPlay, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnMenu, lblVer };
             for (int i = 0; i < order.Length; i++) flow.Controls.SetChildIndex(order[i], i);
             UpdateWpmLabel();
             UpdateState();
@@ -3040,7 +3059,7 @@ namespace ReadBar
             updateTimer.Interval = 20000;                  // first check 20 seconds after start
             updateTimer.Tick += delegate { updateTimer.Interval = 30 * 60 * 1000; if (settings.AutoUpdate) CheckForUpdate(false); };
             updateTimer.Start();
-            if (JustUpdated) Flash("Updated ✓", 4);
+            if (JustUpdated) Flash("v" + App.Version + " ✓", 5);
         }
 
         async void CheckForUpdate(bool manual)
@@ -3106,6 +3125,11 @@ namespace ReadBar
         {
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Font = new Font("Segoe UI", 10.5f);
+            ToolStripMenuItem title = new ToolStripMenuItem("ReadBar  version " + App.Version);
+            title.Font = new Font(menu.Font, FontStyle.Bold);
+            title.Enabled = false;
+            menu.Items.Add(title);
+            menu.Items.Add(new ToolStripSeparator());
 
             ToolStripMenuItem voicesItem = new ToolStripMenuItem("Voices and sound...");
             voicesItem.Font = new Font(menu.Font, FontStyle.Bold);
@@ -3157,9 +3181,7 @@ namespace ReadBar
             ToolStripMenuItem updNow = new ToolStripMenuItem("Check for updates now");
             updNow.Click += delegate { BeginInvoke((Action)delegate { CheckForUpdate(true); }); };
             menu.Items.Add(updNow);
-            ToolStripMenuItem ver = new ToolStripMenuItem("Version " + Updater.LocalVersion());
-            ver.Enabled = false;
-            menu.Items.Add(ver);
+
 
             menu.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem exit = new ToolStripMenuItem("Exit ReadBar");
