@@ -28,7 +28,7 @@ You only need to download it once. ReadBar checks GitHub when it starts and ever
 | **[T] Picture reader** | Press the button or **F7**, then drag a box around text in a picture, video or scan. ReadBar reads it. |
 | **Speed** | Drag the blue knob or scroll the mouse wheel: **80 – 1000 words per minute**. |
 | **EN / DA / AUTO** | English, Danish, or **AUTO**: ReadBar finds the Danish and English words itself and reads each part in the right voice, even inside one sentence. |
-| **Voices** | A woman and a man for both Danish and English. |
+| **Voices** | A woman and a man for both Danish and English. ReadBar can also use voices already installed on your PC, including older 32-bit voices (for example ones installed with CD-ORD). |
 | **Sound** | Change pitch, expression, treble, pause between sentences and volume, so it suits your ears. |
 | **⚙ Settings** | **Voices and sound...**, **Keyboard shortcuts...**, screen edge, start with Windows. |
 

@@ -359,6 +359,7 @@ namespace ReadBar
         public int Lcid;
         public bool OneCore;
         public bool Preferred;          // voice.ini "default=1": chosen first for its language
+        public bool Needs32;            // a Windows voice that only works in 32-bit programs (spoken by ReadBarVoice32.exe)
         public bool Bundled;            // voice shipped in the ReadBar\voices folder
         public string Dir, Model, Tokens, Espeak;
         public bool IsDanish { get { return (Lcid & 0x3FF) == 0x06; } }
@@ -495,6 +496,73 @@ namespace ReadBar
                 y[i] = (short)(a + (b - a) * fr);
             }
             return y;
+        }
+    }
+
+    /// Talks to ReadBarVoice32.exe, which speaks Windows voices that only work in 32-bit programs
+    /// (for example voices installed together with CD-ORD).
+    class Voice32Client
+    {
+        Process proc;
+        BinaryWriter w;
+        BinaryReader r;
+        public static string OverrideCommand, OverrideArgs;   // for testing
+
+        public static string ExePath { get { return Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "ReadBarVoice32.exe"); } }
+        public static bool Available { get { return OverrideCommand != null || File.Exists(ExePath); } }
+
+        void EnsureStarted()
+        {
+            if (proc != null && !proc.HasExited) return;
+            ProcessStartInfo si = new ProcessStartInfo(OverrideCommand ?? ExePath, OverrideArgs ?? "");
+            si.UseShellExecute = false; si.CreateNoWindow = true;
+            si.RedirectStandardInput = true; si.RedirectStandardOutput = true;
+            proc = Process.Start(si);
+            w = new BinaryWriter(proc.StandardInput.BaseStream, Encoding.UTF8);
+            r = new BinaryReader(proc.StandardOutput.BaseStream, Encoding.UTF8);
+        }
+
+        public List<string[]> ListVoices()
+        {
+            EnsureStarted();
+            w.Write(2); w.Flush();
+            List<string[]> l = new List<string[]>();
+            if (r.ReadInt32() != 0) return l;
+            int n = r.ReadInt32();
+            for (int i = 0; i < n; i++) l.Add(new string[] { r.ReadString(), r.ReadString(), r.ReadString() });
+            return l;
+        }
+
+        public short[] Speak(string voiceId, int rate, string text)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    EnsureStarted();
+                    w.Write(1); w.Write(voiceId); w.Write(rate); w.Write(text); w.Flush();
+                    int status = r.ReadInt32();
+                    if (status != 0) throw new InvalidOperationException(r.ReadString());
+                    int n = r.ReadInt32();
+                    byte[] b = r.ReadBytes(n);
+                    short[] pcm = new short[b.Length / 2];
+                    Buffer.BlockCopy(b, 0, pcm, 0, pcm.Length * 2);
+                    return pcm;
+                }
+                catch (IOException)
+                {
+                    // the helper stopped (EndOfStreamException is an IOException too): start it again once
+                    try { if (proc != null && !proc.HasExited) proc.Kill(); } catch { }
+                    proc = null;
+                    if (attempt >= 1) throw new Exception("The 32-bit voice helper stopped.");
+                }
+            }
+        }
+
+        public void Stop()
+        {
+            try { if (proc != null && !proc.HasExited) { w.Write(3); w.Flush(); if (!proc.WaitForExit(500)) proc.Kill(); } } catch { }
+            proc = null;
         }
     }
 
@@ -789,12 +857,40 @@ namespace ReadBar
                     AddCategory(@"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Speech\Voices", false);
                 }
                 catch (Exception ex) { Log.Write("LoadVoices: " + ex); }
-                finally { done.Set(); }
+                finally
+                {
+                    AddVoices32();
+                    done.Set();
+                }
             });
             done.WaitOne(15000);
         }
 
         readonly Dictionary<string, IntPtr> engines = new Dictionary<string, IntPtr>();
+        readonly Voice32Client voice32 = new Voice32Client();
+
+        public void StopHelpers() { voice32.Stop(); }
+
+        /// Adds voices that only 32-bit programs can see (registered under WOW6432Node).
+        void AddVoices32()
+        {
+            if (!Voice32Client.Available) return;
+            try
+            {
+                foreach (string[] v in voice32.ListVoices())
+                {
+                    if (FindVoice(v[0]) != null) continue;
+                    int lcid = 0;
+                    string first = v[2].Split(';')[0].Trim();
+                    if (first.Length > 0) int.TryParse(first, System.Globalization.NumberStyles.HexNumber, null, out lcid);
+                    VoiceInfo vi = new VoiceInfo();
+                    vi.Id = v[0]; vi.Name = v[1]; vi.Lcid = lcid; vi.Needs32 = true;
+                    Voices.Add(vi);
+                    Log.Write("32-bit voice: " + v[1] + "  lang=" + v[2] + "  " + v[0]);
+                }
+            }
+            catch (Exception ex) { Log.Write("32-bit voices: " + ex.Message); }
+        }
 
         /// Finds voices in the "voices" folder next to ReadBar.exe. Each has a voice.ini file.
         void LoadBundled()
@@ -899,7 +995,23 @@ namespace ReadBar
                 short[] o = Sherpa.Generate(eng, text, (float)Math.Pow(2.0, rate / 10.0), out sr);
                 return Sherpa.Resample(o, sr, WavePlayer.SampleRate);
             }
+            if (bv != null && bv.Needs32) return voice32.Speak(voiceId, rate, text);
             if (spVoice == null) throw new Exception("Windows speech is not available on this PC.");
+            try { return SynthesizeSapi64(voiceId, text, rate); }
+            catch (Exception ex)
+            {
+                Exception inner = ex; while (inner.InnerException != null) inner = inner.InnerException;
+                bool notRegistered = inner is COMException && ((COMException)inner).ErrorCode == unchecked((int)0x80040154);
+                if (!notRegistered || !Voice32Client.Available || bv == null) throw;
+                // this voice was installed for 32-bit programs only: use the 32-bit helper from now on
+                bv.Needs32 = true;
+                Log.Write("Voice " + bv.Name + " only works in 32-bit programs; using ReadBarVoice32.exe.");
+                return voice32.Speak(voiceId, rate, text);
+            }
+        }
+
+        short[] SynthesizeSapi64(string voiceId, string text, int rate)
+        {
             object fmt = Create("SAPI.SpAudioFormat");
             Set(fmt, "Type", 22); // SAFT22kHz16BitMono
             object ms = Create("SAPI.SpMemoryStream");
@@ -2578,6 +2690,7 @@ namespace ReadBar
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             speech.Stop();
+            speech.StopHelpers();
             RemoveAppBar();
             UnregisterAllKeys();
             settings.Wpm = wpm;
