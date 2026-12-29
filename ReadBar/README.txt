@@ -15,4 +15,5 @@ Keys:     gear button > Keyboard shortcuts... to change any shortcut.
 Move:     drag the dotted handle to another screen edge.
 
 Everything works offline - nothing to install.
+Updates:  ReadBar updates itself from GitHub (gear button > Update automatically).
 Newest version: https://github.com/Jovills/readbar

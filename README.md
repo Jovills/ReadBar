@@ -15,6 +15,10 @@ If Windows shows a blue warning, click **More info** → **Run anyway**.
 
 Needs Windows 10 or 11 (64-bit).
 
+### Automatic updates
+
+You only need to download it once. ReadBar checks GitHub when it starts and every 30 minutes. When there is a new version, it downloads only the files that changed, checks each one, and restarts itself when it is not reading. Your settings are kept. It only asks GitHub for the file list; nothing about you or your text is sent. Turn it off in **⚙ → Update automatically**.
+
 ## What it does
 
 | | |
@@ -49,7 +53,7 @@ The program is one C# file: [`src/ReadBar.cs`](src/ReadBar.cs).
 - **On Windows:** double-click `src/build.bat`. It uses the C# compiler that comes with Windows.
 - **On Linux:** `src/build.sh` (needs Mono).
 
-Copy the new `ReadBar.exe` into the `ReadBar` folder.
+Copy the new `ReadBar.exe` into the `ReadBar` folder, then run `python3 tools/make_manifest.py` so the updater knows about the change.
 
 ## Credits
 
