@@ -1,0 +1,6 @@
+*.exe binary
+*.dll binary
+*.onnx binary
+*.traineddata binary
+*.ico binary
+*.bat text eol=crlf

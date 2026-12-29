@@ -1,0 +1,59 @@
+# ReadBar
+
+**ReadBar reads text on your screen out loud.** It is made for people with dyslexia. It is free, open source and works **100 % offline**: no account, no internet, nothing to install.
+
+## ⬇️ Download
+
+### [**Download the latest ReadBar (ZIP)**](https://github.com/Jovills/readbar/archive/refs/heads/main.zip)
+
+1. Download the ZIP above.
+2. Right-click it and choose **Extract All**.
+3. Open the folder **`readbar-main` → `ReadBar`** and double-click **`ReadBar.exe`**.
+
+Keep all the files in the `ReadBar` folder together.
+If Windows shows a blue warning, click **More info** → **Run anyway**.
+
+Needs Windows 10 or 11 (64-bit).
+
+## What it does
+
+| | |
+|---|---|
+| ▶ **Read** | Highlight text in any program and press the green button or **F2**. Press again to pause. |
+| ■ **Stop** | The red square or **F4**. |
+| **[T] Picture reader** | Press the button or **F7**, then drag a box around text in a picture, video or scan. ReadBar reads it. |
+| **Speed** | Drag the blue knob or scroll the mouse wheel: **80 – 1000 words per minute**. |
+| **EN / DA** | English or Danish. Both voices are women's voices. |
+| **⚙ Settings** | Change any keyboard shortcut, pick the screen edge, volume, start with Windows. |
+
+The bar sits along the edge of the screen like the Windows taskbar and stays on top. Drag the dotted handle to move it to another edge.
+
+### Default keyboard shortcuts
+
+| Action | Key |
+|---|---|
+| Read highlighted text | F2 |
+| Pause / continue | F3 |
+| Stop | F4 |
+| Read text in a picture | F7 |
+| Read / stop with one key | Ctrl + Shift + Space |
+
+Change them in **⚙ → Keyboard shortcuts...**
+
+## Build it yourself
+
+The program is one C# file: [`src/ReadBar.cs`](src/ReadBar.cs).
+
+- **On Windows:** double-click `src/build.bat`. It uses the C# compiler that comes with Windows.
+- **On Linux:** `src/build.sh` (needs Mono).
+
+Copy the new `ReadBar.exe` into the `ReadBar` folder.
+
+## Credits
+
+ReadBar is MIT licensed (see [LICENSE](LICENSE)). It includes these open-source parts. Details are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+- Speech engine: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [ONNX Runtime](https://github.com/microsoft/onnxruntime)
+- Danish voice: Coqui VITS model trained on [Mozilla Common Voice](https://commonvoice.mozilla.org) (Danish)
+- English voice: [Piper](https://github.com/rhasspy/piper) "Kristin", trained on public-domain [LibriVox](https://librivox.org) recordings
+- Picture reader (OCR): [Tesseract](https://github.com/tesseract-ocr/tesseract) with the [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) Danish and English data
