@@ -25,6 +25,7 @@ namespace ReadBar
         readonly Settings settings;
         readonly Speech speech;
         float S;
+        int showMsg;
         int appBarMsg;
         bool appBarRegistered, docking;
         volatile int wpm;
@@ -280,6 +281,7 @@ namespace ReadBar
 
         void DockTo(string edge)
         {
+            if (hiddenByUser) { settings.Edge = edge; settings.Save(); return; }   // hidden: remember the place, stay hidden
             if (edge == "Float") { Undock(); return; }
             docking = true;
             try
@@ -409,6 +411,7 @@ namespace ReadBar
         {
             base.OnHandleCreated(e);
             appBarMsg = Native.RegisterWindowMessage("ReadBarAppBarMessage");
+            showMsg = Native.RegisterWindowMessage("ReadBar-ShowYourself");
             if (settings != null) { RegisterAllKeys(); BeginInvoke((Action)delegate { ApplyTyping(); ApplyCopyRead(); }); }
         }
 
@@ -432,6 +435,7 @@ namespace ReadBar
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == WM_MOUSEACTIVATE) { m.Result = (IntPtr)3; return; } // MA_NOACTIVATE: never steal focus
+            if (showMsg != 0 && m.Msg == showMsg) { ShowBar(); return; }
             if (m.Msg == WM_HOTKEY) { OnHotkeyId(m.WParam.ToInt32()); return; }
             if (m.Msg == 0x031D) { OnClipboardChanged(); return; }   // WM_CLIPBOARDUPDATE
             if (appBarMsg != 0 && m.Msg == appBarMsg)

@@ -48,7 +48,7 @@ namespace ReadBar
             new int[] { 0, 0 },                             // forward
             new int[] { 0, 0x75 },                          // F6  repeat (like CD-ORD)
             new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 },
-            new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 } };
+            new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { 0, 0 }, new int[] { MOD_CTRL | MOD_ALT, 0x48 } /* hide: Ctrl+Alt+H */ };
 
         public static int[] Default(string id) { int i = Array.IndexOf(Ids, id); return new int[] { Defaults[i][0], Defaults[i][1] }; }
 

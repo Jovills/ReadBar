@@ -84,6 +84,7 @@ static class Tests
         Settings st = new Settings(); Shortcuts.FillDefaults(st);
         Eq("F2 reads", Shortcuts.Describe(st.Keys["read"][0], st.Keys["read"][1]), "F2");
         Eq("F6 repeats (like CD-ORD)", Shortcuts.Describe(st.Keys["repeat"][0], st.Keys["repeat"][1]), "F6");
+        Eq("Ctrl+Alt+H hides", Shortcuts.Describe(st.Keys["hide"][0], st.Keys["hide"][1]), "Ctrl + Alt + H");
 
         Console.WriteLine();
         Console.WriteLine(passed + " passed, " + failed + " failed");

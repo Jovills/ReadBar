@@ -92,10 +92,36 @@ namespace ReadBar
             else ReadSelection(true);
         }
 
+        /// Hide the bar (and the reading window), or bring them back.
         void ToggleHidden()
         {
-            if (!hiddenByUser) { hiddenByUser = true; RemoveAppBar(); Hide(); }
-            else { hiddenByUser = false; Show(); DockTo(settings.Edge); }
+            if (!hiddenByUser)
+            {
+                hiddenByUser = true;
+                RemoveAppBar(); Hide();
+                if (reader != null && reader.Visible) { readerWasOpen = true; reader.Hide(); } else readerWasOpen = false;
+            }
+            else ShowBar();
+        }
+
+        bool readerWasOpen;
+
+        public void ShowBar()
+        {
+            if (!hiddenByUser && Visible) return;
+            hiddenByUser = false;
+            Show();
+            DockTo(settings.Edge);
+            if (readerWasOpen && reader != null) reader.Show();
+            Flash("Hi!", 1.5);
+        }
+
+        /// The key for hiding, e.g. "Ctrl + Alt + H" (or "no key").
+        public string HideKeyText()
+        {
+            int[] k;
+            if (settings.Keys.TryGetValue("hide", out k) && k[1] != 0) return Shortcuts.Describe(k[0], k[1]);
+            return "no key";
         }
 
         void ShowVoiceSettings()

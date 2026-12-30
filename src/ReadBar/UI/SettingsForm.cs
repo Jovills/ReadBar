@@ -12,6 +12,7 @@ namespace ReadBar
         public Action<string> Dock;            // "Left", "Right", "Top", "Bottom", "Float"
         public Action<string> Screen;          // device name
         public Func<bool> IsStartup;
+        public Func<string> HideKey;           // e.g. "Ctrl + Alt + H"
         public Action<bool> SetStartup;
     }
 
@@ -89,6 +90,12 @@ namespace ReadBar
             ButtonRow(Btn("Read text in a picture", "Draw a box around text in an image", delegate { After = "picture"; Close(); }),
                       Btn("Save as a sound file...", "Turn highlighted text into a WAV file", delegate { After = "save"; Close(); }));
 
+            Head("Hide ReadBar");
+            body.Controls.Add(Note("Hide the bar when you don't need it. Press " + h.HideKey() + " to hide it and to show it again. " +
+                "You can also start ReadBar again to bring it back."));
+            ButtonRow(Btn("Hide now", "Press " + h.HideKey() + " to show it again", delegate { After = "hide"; Close(); }),
+                      Btn("Change the key...", "Pick another key for hiding (\"Show / hide ReadBar\")", delegate { h.Shortcuts(); }));
+
             Head("Start and updates");
             Check("Start ReadBar with Windows", h.IsStartup(), delegate (bool v) { h.SetStartup(v); });
             Check("Update automatically from GitHub", st.AutoUpdate, delegate (bool v) { st.AutoUpdate = v; st.Save(); });
@@ -113,6 +120,13 @@ namespace ReadBar
             SelectableLabel l = new SelectableLabel(t, new Font("Segoe UI", 13f, FontStyle.Bold), Blue, Back, 600);
             l.Margin = new Padding(0, 18, 0, 6);
             body.Controls.Add(l);
+        }
+
+        Control Note(string t)
+        {
+            SelectableLabel l = new SelectableLabel(t, new Font("Segoe UI", 11f), Color.FromArgb(185, 187, 205), Back, 600);
+            l.Margin = new Padding(6, 2, 0, 4);
+            return l;
         }
 
         void Check(string t, bool val, Action<bool> set)

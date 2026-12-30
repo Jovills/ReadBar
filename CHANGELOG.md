@@ -1,5 +1,10 @@
 # ReadBar versions
 
+## 2.4.0
+- Hide ReadBar with a key: **Ctrl + Alt + H** hides the bar (and the reading window) and shows it again. Change the key in Settings → Hide ReadBar → Change the key, or in Keyboard shortcuts.
+- Settings has a new "Hide ReadBar" section with a Hide now button.
+- Starting ReadBar.exe again while it is hidden brings it back.
+
 ## 2.3.0
 - All text in all of ReadBar's windows can be highlighted and read with F2: Settings, Features, Voices and sound, Keyboard shortcuts, How words are said and the progress window. The text next to every checkbox and round choice button, and the explanation under every big button, can be highlighted too.
 - Open a choice list, point at a choice and press F2: ReadBar reads it.

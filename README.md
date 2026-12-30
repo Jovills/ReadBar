@@ -51,6 +51,7 @@ The bar sits along the edge of the screen like the Windows taskbar and stays on 
 | Read text in a picture | F7 |
 | Repeat the sentence | F6 |
 | Read / stop with one key | Ctrl + Shift + Space |
+| Hide / show ReadBar | Ctrl + Alt + H |
 
 Change them in **⚙ → Keyboard shortcuts...**
 

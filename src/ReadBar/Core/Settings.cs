@@ -126,6 +126,13 @@ namespace ReadBar
             if (s.Lang != "en" && s.Lang != "da" && s.Lang != "auto") s.Lang = "da";
             s.Volume = Math.Max(0, Math.Min(100, s.Volume));
             if (s.Layout < 2) { s.Edge = "Top"; s.Layout = 2; }   // new CD-ORD style: one row along the top
+            if (s.Layout < 3)
+            {
+                // 2.4.0: hiding got a key. Give it to people who have no key for it yet.
+                int[] hk;
+                if (!s.Keys.TryGetValue("hide", out hk) || hk[1] == 0) s.Keys["hide"] = Shortcuts.Default("hide");
+                s.Layout = 3;
+            }
             return s;
         }
 

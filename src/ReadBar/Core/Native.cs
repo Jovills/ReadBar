@@ -42,6 +42,9 @@ namespace ReadBar
         public static extern int RegisterWindowMessage(string msg);
 
         [DllImport("user32.dll")]
+        public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+        [DllImport("user32.dll")]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);

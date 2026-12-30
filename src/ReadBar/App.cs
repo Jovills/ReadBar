@@ -18,8 +18,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ReadBar")]
 [assembly: AssemblyProduct("ReadBar")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
 [assembly: AssemblyInformationalVersion(ReadBar.App.Version)]
 
 namespace ReadBar
@@ -27,7 +27,7 @@ namespace ReadBar
     static class App
     {
         /// The version shown on the bar. tools/make_manifest.py copies it into update.txt.
-        public const string Version = "2.3.0";
+        public const string Version = "2.4.0";
     }
 
     static class Program
@@ -43,7 +43,12 @@ namespace ReadBar
                 // after an update the old ReadBar is still closing: wait for it
                 try { owned = mx.WaitOne(updated ? 20000 : 0); }
                 catch (AbandonedMutexException) { owned = true; }
-                if (!owned) return;
+                if (!owned)
+                {
+                    // ReadBar is already running (maybe hidden): ask it to show itself
+                    Native.PostMessage(new IntPtr(0xFFFF) /*HWND_BROADCAST*/, Native.RegisterWindowMessage("ReadBar-ShowYourself"), IntPtr.Zero, IntPtr.Zero);
+                    return;
+                }
                 try { Native.SetProcessDPIAware(); } catch { }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);

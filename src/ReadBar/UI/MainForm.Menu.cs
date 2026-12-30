@@ -42,6 +42,7 @@ namespace ReadBar
                 hk.Dock = delegate (string edge) { DockTo(edge); };
                 hk.Screen = delegate (string dev) { settings.Monitor = dev; DockTo(settings.Edge == "Float" ? "Top" : settings.Edge); };
                 hk.IsStartup = IsStartup;
+                hk.HideKey = HideKeyText;
                 hk.SetStartup = SetStartup;
                 using (SettingsForm f = new SettingsForm(settings, hk))
                 {
@@ -53,6 +54,7 @@ namespace ReadBar
             finally { settingsOpen = false; }
             if (after == "exit") { Close(); return; }
             if (after == "picture") BeginInvoke((Action)ReadPicture);
+            if (after == "hide") BeginInvoke((Action)ToggleHidden);
             if (after == "save") DoAfterFocusReturns(delegate { SaveSound(false); });
         }
 
