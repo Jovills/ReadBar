@@ -79,6 +79,7 @@ namespace ReadBar
             speech.GetWpm = delegate { return wpm; };
             speech.GetTune = delegate (string id) { lock (settings) return settings.TuneFor(id); };
             speech.GetPauseMs = delegate { return settings.PauseMs; };
+            ReadableText.Say = delegate (string t) { SayText(t); };
             Lexicon.Load();
             speech.ApplyLexicon = delegate (string t, string lang) { return settings.UseLexicon ? Lexicon.Apply(t, lang) : t; };
             speech.OnError = delegate (string msg) { try { BeginInvoke((Action)delegate { Flash("Error"); MessageBox.Show(this, "Could not read the text:\n\n" + msg, "ReadBar", MessageBoxButtons.OK, MessageBoxIcon.Warning); }); } catch { } };

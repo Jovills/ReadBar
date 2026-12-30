@@ -48,10 +48,7 @@ namespace ReadBar
             SelectableLabel title = new SelectableLabel("ReadBar  -  version " + App.Version, new Font("Segoe UI", 15f, FontStyle.Bold), Color.White, Back, 600);
             title.Margin = new Padding(0, 4, 0, 4);
             body.Controls.Add(title);
-            Button readAll = Plain("▶  Read this window aloud", Green, 300);
-            readAll.Margin = new Padding(0, 4, 0, 2);
-            readAll.Click += delegate { if (Say != null) Say(ReadableText.All(body)); };
-            body.Controls.Add(readAll);
+            body.Controls.Add(ReadableText.ReadButton(body));
             body.Controls.Add(new SelectableLabel("Tip: highlight any text here, or point at a button with the mouse, and press F2 to hear it.",
                 new Font("Segoe UI", 10.5f), Color.FromArgb(170, 172, 190), Back, 600));
 
@@ -104,6 +101,7 @@ namespace ReadBar
             bottom.Controls.Add(close); bottom.Controls.Add(exit);
 
             Controls.Add(body); Controls.Add(bottom);
+            ReadableText.Track(this);
         }
 
         protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); base.OnKeyDown(e); }
@@ -119,9 +117,9 @@ namespace ReadBar
 
         void Check(string t, bool val, Action<bool> set)
         {
-            CheckBox c = new CheckBox(); c.Text = t; c.AutoSize = true; c.Checked = val; c.Margin = new Padding(6, 4, 3, 4);
+            CheckBox c = new CheckBox(); c.Checked = val;
             c.CheckedChanged += delegate { set(c.Checked); st.Save(); };
-            body.Controls.Add(c);
+            body.Controls.Add(new ChoiceRow(c, t, Font, Color.White, Back, 0));
         }
 
         void Row(string label, Control ctl)
@@ -148,18 +146,23 @@ namespace ReadBar
             body.Controls.Add(r);
         }
 
-        /// A big button with a title and a short explanation under it.
-        Button Btn(string title, string explain, EventHandler click)
+        /// A big button with its title, and a short explanation under it that can be highlighted.
+        Control Btn(string title, string explain, EventHandler click)
         {
+            FlowLayoutPanel p = new FlowLayoutPanel(); p.FlowDirection = FlowDirection.TopDown; p.WrapContents = false;
+            p.AutoSize = true; p.Margin = new Padding(6, 4, 6, 6);
             Button b = new Button();
-            b.Text = title + "\n" + explain;
+            b.Text = title;
             b.TextAlign = ContentAlignment.MiddleLeft;
-            b.Font = new Font("Segoe UI", 11f);
+            b.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
             b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0;
             b.BackColor = Card; b.ForeColor = Color.White;
-            b.Size = new Size(300, 68); b.Margin = new Padding(6, 4, 6, 4); b.Padding = new Padding(10, 4, 6, 4);
+            b.Size = new Size(300, 44); b.Margin = Padding.Empty; b.Padding = new Padding(10, 0, 6, 0);
             b.Click += click;
-            return b;
+            SelectableLabel l = new SelectableLabel(explain, new Font("Segoe UI", 10.5f), Color.FromArgb(185, 187, 205), Back, 300);
+            l.Margin = new Padding(2, 4, 0, 0);
+            p.Controls.Add(b); p.Controls.Add(l);
+            return p;
         }
 
         static Button Plain(string text, Color c, int w)

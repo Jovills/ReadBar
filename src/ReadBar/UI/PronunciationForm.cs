@@ -30,11 +30,15 @@ namespace ReadBar
             Font = new Font("Segoe UI", 11f);
             BackColor = Color.FromArgb(36, 37, 50); ForeColor = Color.White;
 
-            Label help = new Label();
-            help.Text = "Write a word the way it is written, and how ReadBar should say it. For example: \"CS2\" → \"C S to\", or a name the voice says wrong.";
-            help.Dock = DockStyle.Top; help.Height = 56; help.Padding = new Padding(12, 10, 12, 0);
+            SelectableLabel helpText = new SelectableLabel("Write a word the way it is written, and how ReadBar should say it. For example: \"CS2\" → \"C S to\", or a name the voice says wrong. Click a cell and press F2 to hear it.",
+                Font, Color.White, BackColor, 700);
+            FlowLayoutPanel help = new FlowLayoutPanel(); help.Dock = DockStyle.Top; help.AutoSize = true; help.FlowDirection = FlowDirection.TopDown;
+            help.Padding = new Padding(12, 6, 12, 6);
+            help.Controls.Add(ReadableText.ReadButton(this)); help.Controls.Add(helpText);
+            help.Resize += delegate { helpText.Width = Math.Max(200, help.ClientSize.Width - 30); };
 
             grid.Dock = DockStyle.Fill;
+            grid.ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableWithoutHeaderText;   // F2 reads the selected cell
             grid.BackgroundColor = Color.FromArgb(44, 46, 60);
             grid.BorderStyle = BorderStyle.None;
             grid.EnableHeadersVisualStyles = false;

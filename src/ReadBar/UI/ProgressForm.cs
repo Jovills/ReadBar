@@ -19,7 +19,7 @@ namespace ReadBar
     class ProgressForm : Form
     {
         public readonly ProgressBar Bar = new ProgressBar();
-        public readonly Label Info = new Label();
+        public readonly TextBox Info = new SelectableLabel("", new Font("Segoe UI", 11f), Color.White, Color.FromArgb(36, 37, 50), 428);
         public volatile bool Cancelled;
 
         public ProgressForm(string title)

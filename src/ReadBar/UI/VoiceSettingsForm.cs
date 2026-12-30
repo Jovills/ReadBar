@@ -24,7 +24,7 @@ namespace ReadBar
         readonly ComboBox cbDa, cbEn;
         readonly RadioButton rbDa, rbEn;
         readonly TrackBar tPitch, tExpr, tTreble, tPause, tVolume;
-        readonly Label vPitch, vExpr, vTreble, vPause, vVolume;
+        readonly TextBox vPitch, vExpr, vTreble, vPause, vVolume;
         readonly List<VoiceInfo> daList = new List<VoiceInfo>(), enList = new List<VoiceInfo>();
         bool loading;
 
@@ -48,18 +48,21 @@ namespace ReadBar
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
             int row = 0;
 
+            Button readAll = ReadableText.ReadButton(t);
+            t.Controls.Add(readAll, 0, row); t.SetColumnSpan(readAll, 3); row++;
             t.Controls.Add(Head("Voices"), 0, row); t.SetColumnSpan(t.GetControlFromPosition(0, row), 3); row++;
             foreach (VoiceInfo v in speech.Voices) { if (v.IsDanish) daList.Add(v); else if (v.IsEnglish) enList.Add(v); }
             cbDa = Combo(daList); cbEn = Combo(enList);
             t.Controls.Add(Lbl("Danish voice"), 0, row); t.Controls.Add(cbDa, 1, row); t.Controls.Add(TestButton("da"), 2, row); row++;
             t.Controls.Add(Lbl("English voice"), 0, row); t.Controls.Add(cbEn, 1, row); t.Controls.Add(TestButton("en"), 2, row); row++;
 
-            Label h2 = Head("Sound of the voice");
+            Control h2 = Head("Sound of the voice");
             t.Controls.Add(h2, 0, row); t.SetColumnSpan(h2, 3); row++;
             FlowLayoutPanel which = new FlowLayoutPanel(); which.AutoSize = true; which.Margin = new Padding(0, 0, 0, 6);
-            rbDa = new RadioButton(); rbDa.Text = "Danish voice"; rbDa.AutoSize = true; rbDa.Checked = settings.Lang != "en";
-            rbEn = new RadioButton(); rbEn.Text = "English voice"; rbEn.AutoSize = true; rbEn.Checked = settings.Lang == "en";
-            which.Controls.Add(rbDa); which.Controls.Add(rbEn);
+            rbDa = new RadioButton(); rbDa.Checked = settings.Lang != "en";
+            rbEn = new RadioButton(); rbEn.Checked = settings.Lang == "en";
+            which.Controls.Add(new ChoiceRow(rbDa, "Danish voice", Font, Color.White, BackColor, 0));
+            which.Controls.Add(new ChoiceRow(rbEn, "English voice", Font, Color.White, BackColor, 0));
             t.Controls.Add(Lbl("Change the sound of:"), 0, row); t.Controls.Add(which, 1, row); t.SetColumnSpan(which, 2); row++;
 
             tPitch = Slider(-8, 8, 1); vPitch = Val();
@@ -69,7 +72,7 @@ namespace ReadBar
             tTreble = Slider(-10, 10, 1); vTreble = Val();
             t.Controls.Add(Lbl("Treble (soft - bright)"), 0, row); t.Controls.Add(tTreble, 1, row); t.Controls.Add(vTreble, 2, row); row++;
 
-            Label h3 = Head("For all voices");
+            Control h3 = Head("For all voices");
             t.Controls.Add(h3, 0, row); t.SetColumnSpan(h3, 3); row++;
             tPause = Slider(0, 800, 20); vPause = Val();
             t.Controls.Add(Lbl("Pause between sentences"), 0, row); t.Controls.Add(tPause, 1, row); t.Controls.Add(vPause, 2, row); row++;
@@ -106,6 +109,7 @@ namespace ReadBar
             cbEn.SelectedIndex = e != null ? enList.IndexOf(e) : -1;
             loading = false;
             LoadSliders();
+            ReadableText.Track(this);
         }
 
         string TunedVoice()
@@ -148,14 +152,22 @@ namespace ReadBar
 
         void Changed() { settings.Save(); if (onChange != null) onChange(); }
 
-        Label Head(string text)
+        Control Head(string text)
         {
-            Label l = new Label(); l.Text = text; l.AutoSize = true; l.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
+            SelectableLabel l = new SelectableLabel(text, new Font("Segoe UI", 12f, FontStyle.Bold), Color.FromArgb(120, 190, 255), Color.FromArgb(36, 37, 50), 0);
             l.ForeColor = Color.FromArgb(120, 190, 255); l.Margin = new Padding(3, 12, 3, 6);
             return l;
         }
-        static Label Lbl(string text) { Label l = new Label(); l.Text = text; l.AutoSize = true; l.Anchor = AnchorStyles.Left; l.Margin = new Padding(3, 10, 16, 10); return l; }
-        static Label Val() { Label l = new Label(); l.AutoSize = true; l.Anchor = AnchorStyles.Left; l.Font = new Font("Segoe UI", 11f, FontStyle.Bold); return l; }
+        static Control Lbl(string text)
+        {
+            SelectableLabel l = new SelectableLabel(text, new Font("Segoe UI", 11f), Color.White, Color.FromArgb(36, 37, 50), 0);
+            l.Anchor = AnchorStyles.Left; l.Margin = new Padding(3, 10, 16, 10); return l;
+        }
+        static TextBox Val()
+        {
+            SelectableLabel l = new SelectableLabel("+00 dB", new Font("Segoe UI", 11f, FontStyle.Bold), Color.White, Color.FromArgb(36, 37, 50), 0);
+            l.Anchor = AnchorStyles.Left; return l;
+        }
         static TrackBar Slider(int min, int max, int step)
         {
             TrackBar b = new TrackBar(); b.Minimum = min; b.Maximum = max; b.SmallChange = step; b.LargeChange = step * 4;

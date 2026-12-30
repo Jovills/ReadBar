@@ -21,7 +21,7 @@ namespace ReadBar
         readonly Dictionary<string, int[]> keys = new Dictionary<string, int[]>();
         readonly Dictionary<string, Button> buttons = new Dictionary<string, Button>();
         string capturing;
-        readonly Label hint;
+        readonly TextBox hint;
 
         public Dictionary<string, int[]> Keys2 { get { return keys; } }
 
@@ -44,16 +44,17 @@ namespace ReadBar
             t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 56));
-            Label head = new Label();
-            head.Text = "Click a shortcut, then press the new keys.";
-            head.AutoSize = true; head.Font = new Font("Segoe UI", 12f, FontStyle.Bold); head.Margin = new Padding(3, 3, 3, 12);
-            t.Controls.Add(head, 0, 0); t.SetColumnSpan(head, 3);
+            SelectableLabel head = new SelectableLabel("Click a shortcut, then press the new keys.", new Font("Segoe UI", 12f, FontStyle.Bold), Color.White, BackColor, 0);
+            head.Margin = new Padding(3, 3, 3, 12);
+            FlowLayoutPanel top = new FlowLayoutPanel(); top.AutoSize = true; top.FlowDirection = FlowDirection.TopDown; top.Margin = Padding.Empty;
+            top.Controls.Add(ReadableText.ReadButton(t)); top.Controls.Add(head);
+            t.Controls.Add(top, 0, 0); t.SetColumnSpan(top, 3);
 
             for (int i = 0; i < Shortcuts.Ids.Length; i++)
             {
                 string id = Shortcuts.Ids[i];
-                Label l = new Label();
-                l.Text = Shortcuts.Names[i]; l.AutoSize = true; l.Anchor = AnchorStyles.Left; l.Margin = new Padding(3, 8, 16, 8);
+                SelectableLabel l = new SelectableLabel(Shortcuts.Names[i], Font, Color.White, BackColor, 0);
+                l.Anchor = AnchorStyles.Left; l.Margin = new Padding(3, 8, 16, 8);
                 Button b = new Button();
                 b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderColor = Color.FromArgb(90, 94, 120);
                 b.BackColor = Color.FromArgb(52, 54, 70); b.ForeColor = Color.White;
@@ -68,8 +69,8 @@ namespace ReadBar
                 new ToolTip().SetToolTip(clear, "No shortcut");
                 t.Controls.Add(l, 0, i + 1); t.Controls.Add(b, 1, i + 1); t.Controls.Add(clear, 2, i + 1);
             }
-            hint = new Label();
-            hint.AutoSize = false; hint.Height = 54; hint.Dock = DockStyle.Fill; hint.ForeColor = Color.FromArgb(255, 200, 80);
+            hint = new SelectableLabel("", Font, Color.FromArgb(255, 200, 80), BackColor, 560);
+            hint.Height = 54; hint.Dock = DockStyle.Fill;
             t.Controls.Add(hint, 0, Shortcuts.Ids.Length + 1); t.SetColumnSpan(hint, 3);
 
             FlowLayoutPanel bottom = new FlowLayoutPanel();

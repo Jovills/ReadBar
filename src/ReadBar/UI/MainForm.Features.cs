@@ -229,6 +229,12 @@ namespace ReadBar
                 VoiceInfo v = CurrentVoice();
                 if (v == null) { NoVoice(); return; }
                 bool own = OwnWindowInFront();
+                if (own)
+                {
+                    // an open drop-down list: read the choice under the mouse (copying would close the list)
+                    string item = ReadableText.OpenListItem();
+                    if (item != null) { SayText(item); return; }
+                }
                 string text = await GetSelectedText(fromHotkey);
                 if (own)
                 {

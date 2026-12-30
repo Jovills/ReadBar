@@ -1,5 +1,11 @@
 # ReadBar versions
 
+## 2.3.0
+- All text in all of ReadBar's windows can be highlighted and read with F2: Settings, Features, Voices and sound, Keyboard shortcuts, How words are said and the progress window. The text next to every checkbox and round choice button, and the explanation under every big button, can be highlighted too.
+- Open a choice list, point at a choice and press F2: ReadBar reads it.
+- "Read this window aloud" in every settings window; it reads each row from left to right.
+- In the pronunciation list, click a cell and press F2 to hear it.
+
 ## 2.2.0
 - The text in the Settings and Features windows can be highlighted with the mouse; press F2 to hear it.
 - Point at any button, checkbox or choice in ReadBar's windows and press F2: ReadBar reads it (and says if a switch is on or off).

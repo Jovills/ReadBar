@@ -44,9 +44,7 @@ namespace ReadBar
             body.Dock = DockStyle.Fill; body.FlowDirection = FlowDirection.TopDown; body.WrapContents = false;
             body.AutoScroll = true; body.Padding = new Padding(18, 8, 18, 8);
 
-            Button readAll = Btn("▶  Read this window aloud", delegate { if (Say != null) Say(ReadableText.All(body)); });
-            readAll.BackColor = Color.FromArgb(38, 132, 64); readAll.Margin = new Padding(0, 8, 0, 2);
-            body.Controls.Add(readAll);
+            body.Controls.Add(ReadableText.ReadButton(body));
             Note("Tip: highlight any text here, or point at a choice with the mouse, and press F2 to hear it.");
 
             Head("Follow along (reading window)");
@@ -68,9 +66,11 @@ namespace ReadBar
             {
                 int mode = i;
                 RadioButton rb = new RadioButton();
-                rb.Text = modes[i]; rb.AutoSize = true; rb.Checked = st.TypingMode == i; rb.Margin = new Padding(14, 2, 3, 2);
+                rb.Checked = st.TypingMode == i;
                 rb.CheckedChanged += delegate { if (rb.Checked) { st.TypingMode = mode; Changed(); } };
-                body.Controls.Add(rb);
+                ChoiceRow cr = new ChoiceRow(rb, modes[i], Font, Color.White, BackColor, 0);
+                cr.Margin = new Padding(14, 2, 3, 2);
+                body.Controls.Add(cr);
             }
             Note("ReadBar never reads normal Windows password boxes. Turn this off when you type a password in a web browser.");
 
@@ -92,6 +92,7 @@ namespace ReadBar
             close.Click += delegate { Close(); };
             bottom.Controls.Add(close);
             Controls.Add(body); Controls.Add(bottom);
+            ReadableText.Track(this);
         }
 
         void Changed() { st.Save(); if (changed != null) changed(); }
@@ -110,9 +111,11 @@ namespace ReadBar
         }
         void Check(string t, bool val, Action<bool> set)
         {
-            CheckBox c = new CheckBox(); c.Text = t; c.AutoSize = true; c.Checked = val; c.Margin = new Padding(14, 3, 3, 3);
+            CheckBox c = new CheckBox(); c.Checked = val;
             c.CheckedChanged += delegate { set(c.Checked); Changed(); };
-            body.Controls.Add(c);
+            ChoiceRow cr = new ChoiceRow(c, t, Font, Color.White, BackColor, 0);
+            cr.Margin = new Padding(14, 3, 3, 3);
+            body.Controls.Add(cr);
         }
         void Row(string label, Control ctl)
         {
@@ -127,7 +130,7 @@ namespace ReadBar
             FlowLayoutPanel p = new FlowLayoutPanel(); p.AutoSize = true; p.WrapContents = false; p.Margin = Padding.Empty;
             TrackBar t = new TrackBar(); t.Minimum = min; t.Maximum = max; t.Value = Math.Max(min, Math.Min(max, val));
             t.TickStyle = TickStyle.None; t.Width = 300; t.BackColor = BackColor;
-            Label v = new Label(); v.Text = t.Value + unit; v.Width = 70; v.Height = 34; v.TextAlign = ContentAlignment.MiddleLeft;
+            SelectableLabel v = new SelectableLabel(t.Value + unit, Font, Color.White, BackColor, 80); v.Margin = new Padding(3, 8, 3, 3);
             t.ValueChanged += delegate { v.Text = t.Value + unit; set(t.Value); Changed(); };
             p.Controls.Add(t); p.Controls.Add(v);
             return p;

@@ -18,8 +18,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ReadBar")]
 [assembly: AssemblyProduct("ReadBar")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 [assembly: AssemblyInformationalVersion(ReadBar.App.Version)]
 
 namespace ReadBar
@@ -27,7 +27,7 @@ namespace ReadBar
     static class App
     {
         /// The version shown on the bar. tools/make_manifest.py copies it into update.txt.
-        public const string Version = "2.2.0";
+        public const string Version = "2.3.0";
     }
 
     static class Program
