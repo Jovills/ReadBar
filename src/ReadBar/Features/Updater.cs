@@ -94,7 +94,23 @@ namespace ReadBar
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             string remoteText;
-            using (HttpWebResponse resp = Get(Base + ManifestName + "?t=" + DateTime.UtcNow.Ticks))
+            // Ask GitHub for the newest commit, then read the files of exactly that commit.
+            // Those addresses never change, so GitHub's 5-minute cache can't give us an old version.
+            string baseUrl = Base;
+            try
+            {
+                HttpWebRequest r = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/Jovills/ReadBar/commits/main");
+                r.Timeout = 10000; r.UserAgent = "ReadBar-updater"; r.Accept = "application/vnd.github.sha";
+                using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream()))
+                {
+                    string sha = sr.ReadToEnd().Trim();
+                    if (System.Text.RegularExpressions.Regex.IsMatch(sha, "^[0-9a-f]{40}$") && Base.Contains("/main/"))
+                        baseUrl = Base.Replace("/main/", "/" + sha + "/");
+                }
+            }
+            catch (Exception ex) { Log.Write("Update: could not ask GitHub for the newest commit (" + ex.Message + "), using main."); }
+            using (HttpWebResponse resp = Get(baseUrl + ManifestName + "?t=" + DateTime.UtcNow.Ticks))
             using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 remoteText = sr.ReadToEnd();
             string rv, lv;
@@ -124,7 +140,7 @@ namespace ReadBar
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target));
                 // already downloaded earlier and still correct?
                 if (File.Exists(tmp) && new FileInfo(tmp).Length == it.Size && Hash(tmp) == it.Hash) continue;
-                using (HttpWebResponse resp = Get(Base + Uri.EscapeUriString(it.Path) + "?v=" + it.Hash.Substring(0, 12)))
+                using (HttpWebResponse resp = Get(baseUrl + Uri.EscapeUriString(it.Path) + "?v=" + it.Hash.Substring(0, 12)))
                 using (Stream src = resp.GetResponseStream())
                 using (FileStream dst = File.Create(tmp))
                     src.CopyTo(dst);

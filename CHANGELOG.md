@@ -1,5 +1,8 @@
 # ReadBar versions
 
+## 2.1.1
+- Fixed: pressing update right after a new version was published could say "up to date", because GitHub keeps copies of files for up to 5 minutes. ReadBar now asks GitHub for the newest version first and downloads exactly that.
+
 ## 2.1.0
 - Red X on the bar closes ReadBar in one click.
 - The gear button opens a Settings window with big, readable text instead of a small menu: voices, features, shortcuts, quick on/off switches, position, bar size, start with Windows, updates and Exit.
