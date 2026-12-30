@@ -21,6 +21,7 @@ namespace ReadBar
         readonly Settings st;
         readonly Action changed;
         public Action EditLexicon, SaveSound;
+        public Action<string> Say;
         readonly FlowLayoutPanel body = new FlowLayoutPanel();
         static readonly string[] FontNames = { "Segoe UI", "Verdana", "Arial", "Calibri", "Tahoma", "Comic Sans MS" };
         static readonly string[] ThemeIds = { "cream", "yellow", "white", "blue", "dark" };
@@ -42,6 +43,11 @@ namespace ReadBar
 
             body.Dock = DockStyle.Fill; body.FlowDirection = FlowDirection.TopDown; body.WrapContents = false;
             body.AutoScroll = true; body.Padding = new Padding(18, 8, 18, 8);
+
+            Button readAll = Btn("▶  Read this window aloud", delegate { if (Say != null) Say(ReadableText.All(body)); });
+            readAll.BackColor = Color.FromArgb(38, 132, 64); readAll.Margin = new Padding(0, 8, 0, 2);
+            body.Controls.Add(readAll);
+            Note("Tip: highlight any text here, or point at a choice with the mouse, and press F2 to hear it.");
 
             Head("Follow along (reading window)");
             Check("Show the reading window when ReadBar reads", st.ShowReader, delegate (bool v) { st.ShowReader = v; });
@@ -92,14 +98,14 @@ namespace ReadBar
 
         void Head(string t)
         {
-            Label l = new Label(); l.Text = t; l.AutoSize = true; l.Font = new Font("Segoe UI", 12.5f, FontStyle.Bold);
-            l.ForeColor = Color.FromArgb(120, 190, 255); l.Margin = new Padding(0, 16, 0, 4);
+            SelectableLabel l = new SelectableLabel(t, new Font("Segoe UI", 12.5f, FontStyle.Bold), Color.FromArgb(120, 190, 255), BackColor, 600);
+            l.Margin = new Padding(0, 16, 0, 4);
             body.Controls.Add(l);
         }
         void Note(string t)
         {
-            Label l = new Label(); l.Text = t; l.AutoSize = true; l.MaximumSize = new Size(580, 0); l.ForeColor = Color.FromArgb(170, 172, 190);
-            l.Font = new Font("Segoe UI", 10f); l.Margin = new Padding(14, 2, 0, 4);
+            SelectableLabel l = new SelectableLabel(t, new Font("Segoe UI", 10f), Color.FromArgb(170, 172, 190), BackColor, 580);
+            l.Margin = new Padding(14, 2, 0, 4);
             body.Controls.Add(l);
         }
         void Check(string t, bool val, Action<bool> set)
@@ -111,7 +117,8 @@ namespace ReadBar
         void Row(string label, Control ctl)
         {
             FlowLayoutPanel r = new FlowLayoutPanel(); r.AutoSize = true; r.WrapContents = false; r.Margin = new Padding(14, 2, 0, 2);
-            Label l = new Label(); l.Text = label; l.Width = 110; l.TextAlign = ContentAlignment.MiddleLeft; l.Height = 34;
+            SelectableLabel l = new SelectableLabel(label, Font, Color.White, BackColor, 110);
+            l.Margin = new Padding(3, 7, 3, 3);
             r.Controls.Add(l); r.Controls.Add(ctl);
             body.Controls.Add(r);
         }

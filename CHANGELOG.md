@@ -1,5 +1,10 @@
 # ReadBar versions
 
+## 2.2.0
+- The text in the Settings and Features windows can be highlighted with the mouse; press F2 to hear it.
+- Point at any button, checkbox or choice in ReadBar's windows and press F2: ReadBar reads it (and says if a switch is on or off).
+- "Read this window aloud" button at the top of the Settings and Features windows.
+
 ## 2.1.1
 - Fixed: pressing update right after a new version was published could say "up to date", because GitHub keeps copies of files for up to 5 minutes. ReadBar now asks GitHub for the newest version first and downloads exactly that.
 

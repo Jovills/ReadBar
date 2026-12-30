@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -23,6 +23,8 @@ namespace ReadBar
         readonly FlowLayoutPanel body = new FlowLayoutPanel();
         /// Set when the window was closed to do something on the bar: "picture", "save" or "exit".
         public string After;
+        /// Reads text aloud (set by the bar).
+        public Action<string> Say;
 
         static readonly Color Back = Color.FromArgb(36, 37, 50), Card = Color.FromArgb(52, 54, 70),
                               Green = Color.FromArgb(38, 132, 64), Red = Color.FromArgb(170, 44, 44), Blue = Color.FromArgb(120, 190, 255);
@@ -43,10 +45,15 @@ namespace ReadBar
             body.Dock = DockStyle.Fill; body.FlowDirection = FlowDirection.TopDown; body.WrapContents = false;
             body.AutoScroll = true; body.Padding = new Padding(20, 10, 20, 10);
 
-            Label title = new Label();
-            title.Text = "ReadBar  -  version " + App.Version;
-            title.AutoSize = true; title.Font = new Font("Segoe UI", 15f, FontStyle.Bold); title.Margin = new Padding(0, 4, 0, 4);
+            SelectableLabel title = new SelectableLabel("ReadBar  -  version " + App.Version, new Font("Segoe UI", 15f, FontStyle.Bold), Color.White, Back, 600);
+            title.Margin = new Padding(0, 4, 0, 4);
             body.Controls.Add(title);
+            Button readAll = Plain("▶  Read this window aloud", Green, 300);
+            readAll.Margin = new Padding(0, 4, 0, 2);
+            readAll.Click += delegate { if (Say != null) Say(ReadableText.All(body)); };
+            body.Controls.Add(readAll);
+            body.Controls.Add(new SelectableLabel("Tip: highlight any text here, or point at a button with the mouse, and press F2 to hear it.",
+                new Font("Segoe UI", 10.5f), Color.FromArgb(170, 172, 190), Back, 600));
 
             Head("Voices and reading");
             ButtonRow(Btn("Voices and sound...", "Choose voices, pitch, treble, pauses and volume", delegate { h.Voices(); }),
@@ -105,8 +112,8 @@ namespace ReadBar
 
         void Head(string t)
         {
-            Label l = new Label(); l.Text = t; l.AutoSize = true; l.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
-            l.ForeColor = Blue; l.Margin = new Padding(0, 18, 0, 6);
+            SelectableLabel l = new SelectableLabel(t, new Font("Segoe UI", 13f, FontStyle.Bold), Blue, Back, 600);
+            l.Margin = new Padding(0, 18, 0, 6);
             body.Controls.Add(l);
         }
 
@@ -120,7 +127,8 @@ namespace ReadBar
         void Row(string label, Control ctl)
         {
             FlowLayoutPanel r = new FlowLayoutPanel(); r.AutoSize = true; r.WrapContents = false; r.Margin = new Padding(6, 3, 0, 3);
-            Label l = new Label(); l.Text = label; l.Width = 190; l.Height = 36; l.TextAlign = ContentAlignment.MiddleLeft;
+            SelectableLabel l = new SelectableLabel(label, Font, Color.White, Back, 190);
+            l.Margin = new Padding(3, 8, 3, 3);
             r.Controls.Add(l); r.Controls.Add(ctl);
             body.Controls.Add(r);
         }

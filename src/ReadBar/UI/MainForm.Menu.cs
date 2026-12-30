@@ -45,6 +45,7 @@ namespace ReadBar
                 hk.SetStartup = SetStartup;
                 using (SettingsForm f = new SettingsForm(settings, hk))
                 {
+                    f.Say = SayText;
                     f.ShowDialog();
                     after = f.After;
                 }

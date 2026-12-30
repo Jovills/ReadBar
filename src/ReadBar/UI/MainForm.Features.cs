@@ -177,6 +177,7 @@ namespace ReadBar
             using (FeaturesForm f = new FeaturesForm(settings, ApplyFeatures))
             {
                 f.EditLexicon = ShowLexicon;
+                f.Say = SayText;
                 f.SaveSound = delegate { f.Hide(); SaveSound(false); };
                 f.ShowDialog();
             }
@@ -203,6 +204,22 @@ namespace ReadBar
             Flash(settings.TypingMode > 0 ? "Typing: on" : "Typing: off", 2);
         }
 
+        /// Reads text aloud without opening the reading window (used for ReadBar's own windows).
+        void SayText(string text)
+        {
+            if (text == null || text.Trim().Length == 0) return;
+            string vid, enId;
+            if (!EchoVoices(out vid, out enId)) { NoVoice(); return; }
+            speech.Say(text, vid, enId);
+        }
+
+        /// True when one of ReadBar's own windows (Settings, Features...) is in front.
+        bool OwnWindowInFront()
+        {
+            uint pid; GetWindowThreadProcessIdMain(GetForegroundWindow(), out pid);
+            return pid == (uint)Process.GetCurrentProcess().Id;
+        }
+
         async void ReadSelection(bool fromHotkey)
         {
             if (busyGrabbing) return;
@@ -211,7 +228,16 @@ namespace ReadBar
             {
                 VoiceInfo v = CurrentVoice();
                 if (v == null) { NoVoice(); return; }
+                bool own = OwnWindowInFront();
                 string text = await GetSelectedText(fromHotkey);
+                if (own)
+                {
+                    // in ReadBar's own windows: highlighted text, or else whatever the mouse points at
+                    if (text == null || text.Trim().Length == 0) text = ReadableText.UnderMouse();
+                    if (text == null || text.Trim().Length == 0) { Flash("No text"); return; }
+                    SayText(text);
+                    return;
+                }
                 if (text == null || text.Trim().Length == 0) { Flash("No text"); return; }
                 StartReading(text, v);
                 UpdateState();

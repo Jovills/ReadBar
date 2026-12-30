@@ -40,6 +40,7 @@ src/
       MainForm.Menu.cs        the gear button: opens SettingsForm
       ReaderForm.cs           the follow-along reading window (ReaderView draws the text and highlights)
       SettingsForm.cs         the Settings window (everything in one place)
+      ReadableText.cs         SelectableLabel (text you can highlight) and reading a window's text aloud
       FeaturesForm.cs, VoiceSettingsForm.cs, ShortcutsForm.cs, PronunciationForm.cs,
       SnipForm.cs (draw a box for the picture reader), ProgressForm.cs
   ReadBarVoice32/
