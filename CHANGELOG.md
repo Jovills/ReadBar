@@ -1,5 +1,9 @@
 # ReadBar versions
 
+## 2.1.0
+- Red X on the bar closes ReadBar in one click.
+- The gear button opens a Settings window with big, readable text instead of a small menu: voices, features, shortcuts, quick on/off switches, position, bar size, start with Windows, updates and Exit.
+
 ## 2.0.1
 - The code is split into small files by topic (`src/ReadBar/...`) so it is easier for others to build on. ARCHITECTURE.md explains where everything is; CONTRIBUTING.md explains how to build, test and release.
 - Automatic tests (`tests/run.sh`).

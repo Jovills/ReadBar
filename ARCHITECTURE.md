@@ -37,8 +37,9 @@ src/
       MainForm.Features.cs    read while typing, read when copying, save as sound, Features window
       MainForm.Keys.cs        keyboard shortcuts
       MainForm.Updates.cs     update checks and installing
-      MainForm.Menu.cs        the gear menu
+      MainForm.Menu.cs        the gear button: opens SettingsForm
       ReaderForm.cs           the follow-along reading window (ReaderView draws the text and highlights)
+      SettingsForm.cs         the Settings window (everything in one place)
       FeaturesForm.cs, VoiceSettingsForm.cs, ShortcutsForm.cs, PronunciationForm.cs,
       SnipForm.cs (draw a box for the picture reader), ProgressForm.cs
   ReadBarVoice32/
@@ -74,7 +75,7 @@ Saving to a sound file uses the same steps, but writes the pieces to a WAV file 
 - **A keyboard shortcut:** add an id, a name and a default key in `Shortcuts.cs`, then handle the id in
   `MainForm.OnHotkeyId` (`MainForm.Keys.cs`).
 - **A feature that can be switched on and off:** add a setting in `Settings.cs` (field, load, save),
-  a checkbox in `FeaturesForm.cs`, a tick in `MainForm.Menu.cs`, and apply it in `MainForm.ApplyFeatures`.
+  a checkbox in `FeaturesForm.cs` (and `SettingsForm.cs` if it is used often), and apply it in `MainForm.ApplyFeatures`.
 - **A built-in voice:** add a folder in `ReadBar/voices/` with `model.onnx`, `tokens.txt` and a `voice.ini`
   (`name=`, `lang=da` or `en`, and `espeak=..\espeak-ng-data` for Piper voices). Check that its license allows sharing.
 - **A language:** `LangDetect` and `DanishText` are Danish/English only today; voices only need `lang=`.

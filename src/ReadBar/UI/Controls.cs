@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 namespace ReadBar
 {
-    enum Glyph { None, Play, Pause, Stop, Picture, Update, Back, Forward }
+    enum Glyph { None, Play, Pause, Stop, Picture, Update, Back, Forward, Close }
 
     /// Custom-drawn button: big clear icons, never takes keyboard focus.
     class FlatButton : Control
@@ -79,6 +79,17 @@ namespace ReadBar
                 float w = size * 0.72f;
                 using (SolidBrush b = new SolidBrush(Color.FromArgb(226, 35, 26)))
                 using (System.Drawing.Drawing2D.GraphicsPath p1 = Rounded(new RectangleF(cx - w / 2, cy - w / 2, w, w), w * 0.12f)) g.FillPath(b, p1);
+            }
+            else if (Glyph == Glyph.Close)
+            {
+                // red X: close ReadBar
+                float xr = size * 0.36f;
+                using (Pen pen = new Pen(Color.FromArgb(235, 70, 60), Math.Max(2.5f, size * 0.16f)))
+                {
+                    pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    g.DrawLine(pen, cx - xr, cy - xr, cx + xr, cy + xr);
+                    g.DrawLine(pen, cx + xr, cy - xr, cx - xr, cy + xr);
+                }
             }
             else if (Glyph == Glyph.Back || Glyph == Glyph.Forward)
             {

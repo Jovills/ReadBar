@@ -36,6 +36,7 @@ You only need to download it once. ReadBar checks GitHub when it starts and ever
 | **EN / DA / AUTO** | English, Danish, or **AUTO**: ReadBar finds the Danish and English words itself and reads each part in the right voice, even inside one sentence. |
 | **Voices** | A woman and a man for both Danish and English. ReadBar can also use voices already installed on your PC, including older 32-bit voices (for example ones installed with CD-ORD). |
 | **Sound** | Change pitch, expression, treble, pause between sentences and volume, so it suits your ears. |
+| **✕ Close** | The red X closes ReadBar. |
 | **⚙ Settings** | **Voices and sound...**, **Features...** (switch every feature on or off), **Keyboard shortcuts...**, bar size, screen edge, start with Windows. |
 
 The bar sits along the edge of the screen like the Windows taskbar and stays on top. Drag the dotted handle to move it to another edge.

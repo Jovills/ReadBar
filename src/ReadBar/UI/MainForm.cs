@@ -31,7 +31,7 @@ namespace ReadBar
 
         FlowLayoutPanel flow;
         Label grip, lblWpm;
-        FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnAuto, btnUpd, btnMenu, btnBack, btnFwd;
+        FlatButton btnPlay, btnStop, btnPic, btnEn, btnDa, btnAuto, btnUpd, btnMenu, btnBack, btnFwd, btnClose;
         ReaderForm reader;
         Session readerSession;
         System.Windows.Forms.Timer readerTimer, clipTimer;
@@ -176,7 +176,10 @@ namespace ReadBar
             btnAuto = MakeButton("AUTO", 9f, delegate { SetLang("auto"); }, "Automatic: Danish words in the Danish voice, English words in the English voice");
             btnUpd = MakeButton("", 10f, delegate { CheckForUpdate(true); }, "Check for updates now (version " + App.Version + ")");
             btnUpd.Glyph = Glyph.Update;
-            btnMenu = MakeButton("⚙", 13f, delegate { ShowMenu(); }, "Settings: voices, position, keys, exit");
+            btnMenu = MakeButton("⚙", 13f, delegate { ShowMenu(); }, "Settings");
+            btnClose = MakeButton("", 10f, delegate { Close(); }, "Close ReadBar");
+            btnClose.Glyph = Glyph.Close;
+            btnClose.HoverColor = Color.FromArgb(110, 40, 40);
             lblVer = new Label();
             lblVer.Text = "v" + App.Version;
             lblVer.ForeColor = Color.FromArgb(140, 142, 160);
@@ -223,6 +226,7 @@ namespace ReadBar
                 btnDa.Size = new Size(W, Px(34));
                 btnAuto.Size = new Size(W, Px(34));
                 btnMenu.Size = new Size(W, Px(34));
+                btnClose.Size = new Size(W, Px(34));
                 btnUpd.Size = new Size(W, Px(34));
                 lblVer.Size = new Size(W, Px(18));
             }
@@ -240,10 +244,11 @@ namespace ReadBar
                 btnDa.Size = new Size(Px(40), H);
                 btnAuto.Size = new Size(Px(54), H);
                 btnMenu.Size = new Size(Px(40), H);
+                btnClose.Size = new Size(Px(40), H);
                 btnUpd.Size = new Size(Px(40), H);
                 lblVer.Size = new Size(Px(46), H);
             }
-            Control[] order = { grip, btnBack, btnPlay, btnFwd, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnUpd, btnMenu, lblVer };
+            Control[] order = { grip, btnBack, btnPlay, btnFwd, btnStop, btnPic, slider, lblWpm, btnEn, btnDa, btnAuto, btnUpd, btnMenu, btnClose, lblVer };
             for (int i = 0; i < order.Length; i++) flow.Controls.SetChildIndex(order[i], i);
             UpdateWpmLabel();
             UpdateState();
